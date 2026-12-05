@@ -1,0 +1,27 @@
+# Render — serviço web gratuito (plano Free)
+# Não precisa de cartão. O serviço dorme após 15 min sem tráfego e acorda
+# em ~30-60 s na próxima requisição (a Meta tenta de novo se a 1ª falhar).
+# Para produção sempre ligado, mudar plan para "starter" (US$ 7/mês).
+services:
+  - type: web
+    name: mercado-musical-whatsapp-webhook
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PHONE_NUMBER_ID
+        value: "2275498019214888"
+      - key: GRAPH_API_VERSION
+        value: v22.0
+      # VERIFY_TOKEN, WHATSAPP_TOKEN e APP_SECRET são segredos:
+      # NÃO colocar valores aqui. Cadastrar no painel do Render
+      # (Environment > Add Environment Variable) depois do deploy.
+      - key: VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: APP_SECRET
+        sync: false

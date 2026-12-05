@@ -1,0 +1,1 @@
+{"dependencies":{"express":"^4.19.2"},"description":"Webhook da Cloud API do WhatsApp — Loja Mercado Musical Curitiba (migração direta, sem coexistência, sem parceiro). Nenhum token real aqui.","engines":{"node":">=18"},"main":"server.js","name":"mercado-musical-whatsapp-webhook","private":true,"scripts":{"start":"node server.js"},"type":"module","version":"1.0.0"}

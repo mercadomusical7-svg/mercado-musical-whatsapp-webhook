@@ -40,14 +40,51 @@ if (!APP_SECRET) console.warn("[aviso] APP_SECRET não definido — a validaçã
 // --- Caixa de entrada: armazenamento simples em arquivo JSON ---
 // ATENÇÃO Render Free: disco efêmero, some em redeploy. Produção: Postgres (DATABASE_URL) ou disco pago.
 const DATA_FILE = process.env.DATA_FILE || path.join(process.cwd(), "inbox-data.json");
-let db = { messages: [] };
+let db = { messages: [], contacts: [] };
 try { db = JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); } catch {}
 const save = () => { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch(e){ console.error("[inbox] salvar", e.message); } };
 let pool=null;
 if(process.env.DATABASE_URL){ const {default:pg}=await import("pg"); pool=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}});
  await pool.query("CREATE TABLE IF NOT EXISTS inbox_messages(id TEXT PRIMARY KEY,data JSONB NOT NULL,ts BIGINT NOT NULL)");
- const r=await pool.query("SELECT data FROM inbox_messages ORDER BY ts"); db.messages=r.rows.map(x=>x.data); console.log("[inbox] Postgres ligado,",db.messages.length,"mensagens"); }
+ await pool.query("CREATE TABLE IF NOT EXISTS inbox_contacts(wa_id TEXT PRIMARY KEY,data JSONB NOT NULL)");
+ const r=await pool.query("SELECT data FROM inbox_messages ORDER BY ts"); db.messages=r.rows.map(x=>x.data);
+ const rc=await pool.query("SELECT data FROM inbox_contacts"); db.contacts=rc.rows.map(x=>x.data);
+ console.log("[inbox] Postgres ligado,",db.messages.length,"mensagens,",db.contacts.length,"contatos"); }
+db.contacts ??= [];
 function storeMessage(m){ if(!db.messages.some(x=>x.id===m.id)){ db.messages.push(m); save(); if(pool) pool.query("INSERT INTO inbox_messages(id,data,ts) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",[m.id,JSON.stringify(m),m.ts]).catch(e=>console.error("[inbox] pg",e.message)); } }
+function updateMessage(m){ save(); if(pool) pool.query("UPDATE inbox_messages SET data=$2 WHERE id=$1",[m.id,JSON.stringify(m)]).catch(e=>console.error("[inbox] pg update",e.message)); }
+function storeContact(c){ const i=db.contacts.findIndex(x=>x.wa_id===c.wa_id); if(i>=0) db.contacts[i]={...db.contacts[i],...c}; else db.contacts.push(c); save();
+ if(pool) pool.query("INSERT INTO inbox_contacts(wa_id,data) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET data=EXCLUDED.data",[c.wa_id,JSON.stringify(db.contacts.find(x=>x.wa_id===c.wa_id))]).catch(e=>console.error("[inbox] pg contato",e.message)); }
+function normalizePhone(raw){ let d=String(raw||"").replace(/\D/g,""); if(d.startsWith("0")) d=d.slice(1);
+ if(d.length===10||d.length===11) d="55"+d; return /^55\d{10,11}$/.test(d)?d:null; }
+
+// --- Transcrição automática de áudio ---
+// Sem chave no chat: Diego cola a chave gratuita (Groq) direto no Render em
+// TRANSCRIBE_API_KEY. Opcional: TRANSCRIBE_BASE_URL / TRANSCRIBE_MODEL
+// (qualquer API compatível com OpenAI /audio/transcriptions).
+const TRANSCRIBE_API_KEY=process.env.TRANSCRIBE_API_KEY||"";
+const TRANSCRIBE_BASE_URL=(process.env.TRANSCRIBE_BASE_URL||"https://api.groq.com/openai/v1").replace(/\/$/,"");
+const TRANSCRIBE_MODEL=process.env.TRANSCRIBE_MODEL||"whisper-large-v3-turbo";
+async function fetchMedia(mediaId){ const meta=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}});
+ if(!meta.ok) throw new Error("media meta "+meta.status); const j=await meta.json();
+ const file=await fetch(j.url,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}});
+ if(!file.ok) throw new Error("media file "+file.status);
+ return {buffer:Buffer.from(await file.arrayBuffer()),mime:j.mime_type||"audio/ogg"}; }
+async function transcribeMessage(m){
+ if(!m.media_id||m.transcript) return;
+ if(!TRANSCRIBE_API_KEY){ m.transcript_status="sem_chave"; updateMessage(m); return; }
+ try{ m.transcript_status="transcrevendo"; updateMessage(m);
+  const {buffer,mime}=await fetchMedia(m.media_id);
+  const ext=(mime.split("/")[1]||"ogg").split(";")[0];
+  const form=new FormData();
+  form.append("file",new Blob([buffer],{type:mime}),`audio.${ext}`);
+  form.append("model",TRANSCRIBE_MODEL); form.append("language","pt");
+  const r=await fetch(`${TRANSCRIBE_BASE_URL}/audio/transcriptions`,{method:"POST",headers:{Authorization:`Bearer ${TRANSCRIBE_API_KEY}`},body:form});
+  if(!r.ok) throw new Error("transcrição "+r.status+" "+(await r.text()).slice(0,200));
+  const j=await r.json(); m.transcript=(j.text||"").trim(); m.transcript_status=m.transcript?"ok":"vazia";
+ }catch(e){ console.error("[transcrição]",m.id,e.message); m.transcript_status="erro"; }
+ updateMessage(m);
+}
 
 const app = express();
 app.use((req,res,next)=>req.path==="/webhook"?next():express.json({limit:"1mb"})(req,res,next));
@@ -120,7 +157,9 @@ app.post("/webhook", (req, res) => {
         // Exemplo: se for texto, o corpo está em message.text?.body
         // NÃO responder automaticamente aqui até o teste ser aprovado pelo Diego.
         const contact=(value.contacts||[]).find(c=>c.wa_id===message.from);
-        storeMessage({id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||message.image?.caption||message.document?.caption||`[${message.type}]`,media_id:message[message.type]?.id||"",mime:message[message.type]?.mime_type||"", ts:Number(message.timestamp)*1000||Date.now(), status:"received"});
+        const stored={id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||message.image?.caption||message.document?.caption||`[${message.type}]`,media_id:message[message.type]?.id||"",mime:message[message.type]?.mime_type||"", ts:Number(message.timestamp)*1000||Date.now(), status:"received"};
+        storeMessage(stored);
+        if(message.type==="audio") transcribeMessage(stored);
         handleIncomingMessage({ from: message.from, message, metadata: value.metadata });
       }
 
@@ -161,8 +200,9 @@ export async function sendText(to, text) {
     }),
   });
   if (!res.ok) {
-    console.error("[envio] falhou", res.status, await res.text());
-    return null;
+    const detail=await res.text(); console.error("[envio] falhou", res.status, detail);
+    let code=null,msg=""; try{ const e=JSON.parse(detail).error; code=e?.code; msg=e?.message||""; }catch{}
+    return {error:{status:res.status,code,message:msg,detail:detail.slice(0,500)}};
   }
   const data = await res.json();
   console.log("[envio] ok, message id:", data.messages?.[0]?.id);
@@ -209,17 +249,32 @@ app.post("/api/login",(req,res)=>{
 });
 app.get("/api/conversations",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
+  // áudios antigos sem transcrição: tenta de novo quando a caixa abre (se houver chave)
+  if(TRANSCRIBE_API_KEY) for(const m of db.messages) if(m.direction==="in"&&m.type==="audio"&&!m.transcript&&m.transcript_status!=="transcrevendo") transcribeMessage(m);
   const by={};
-  for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name) by[m.wa_id].name=m.name; }
-  const list=Object.values(by).map(c=>({...c,last:c.messages.at(-1)})).sort((a,b)=>b.last.ts-a.last.ts);
+  for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0};
+  for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name&&!by[m.wa_id].name) by[m.wa_id].name=m.name; }
+  const list=Object.values(by).map(c=>({...c,last:c.messages.at(-1)||null})).sort((a,b)=>(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
   res.json(list);
+});
+app.post("/api/conversations",(req,res)=>{
+  if(!authed(req)) return res.status(401).json({error:"login"});
+  const wa_id=normalizePhone(req.body?.phone);
+  if(!wa_id) return res.status(400).json({error:"Telefone inválido. Digite DDD + número, ex.: 41 99999-9999."});
+  const name=String(req.body?.name||"").trim().slice(0,80);
+  storeContact({wa_id,name,created_ts:Date.now()});
+  res.json({wa_id,name});
 });
 app.post("/api/reply",async(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
   const {wa_id,text,author}=req.body||{};
   if(!wa_id||!text) return res.status(400).json({error:"wa_id e text obrigatórios"});
   const data=await sendText(wa_id,text);
-  if(!data) return res.status(502).json({error:"Graph API recusou o envio (janela 24h/token/phone id)"});
+  if(!data||data.error){ const code=data?.error?.code;
+    const foraJanela=[131047,131051,470].includes(code);
+    return res.status(502).json({error:foraJanela
+      ?"Fora da janela de 24h: a Meta só deixa iniciar conversa com template aprovado (e forma de pagamento ativa). Peça pro cliente chamar a loja primeiro ou aprove um template."
+      :"A Meta recusou o envio"+(data?.error?.message?": "+data.error.message:"")+(code?` (código ${code})`:""),code}); }
   const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:"text",text,ts:Date.now(),status:"sent",author:author||"loja"};
   storeMessage(m); res.json(m);
 });

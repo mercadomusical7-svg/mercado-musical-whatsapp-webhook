@@ -233,11 +233,25 @@ function linkify(escaped){
     return `<a href="${href}" target="_blank" rel="noopener">${clean}</a>` + (trail?trail[0]:'');
   });
 }
-/* não lidas: guardadas neste aparelho (última mensagem vista por conversa) */
+/* não lidas sincronizadas: o servidor guarda até onde a conversa foi
+   vista (seen_until); abrir em qualquer aparelho marca lida pra todos.
+   O localStorage fica só como reserva/migração do estado antigo. */
 function seenMap(){ try{ return JSON.parse(localStorage.getItem('mm-seen')||'{}'); }catch{ return {}; } }
-function markSeen(wa, ts){ const m=seenMap(); m[wa]=ts; try{ localStorage.setItem('mm-seen', JSON.stringify(m)); }catch{} }
+const seenPosted = {};
+function markSeen(wa, ts){
+  if(!wa || !ts) return;
+  const m=seenMap(); if(ts>(m[wa]||0)){ m[wa]=ts; try{ localStorage.setItem('mm-seen', JSON.stringify(m)); }catch{} }
+  const c=convs.find(x=>x.wa_id===wa);
+  if(c && ts>(c.seen_until||0)) c.seen_until=ts;
+  if(ts<=(seenPosted[wa]||0)) return;
+  seenPosted[wa]=ts;
+  fetch('/api/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:wa,ts})})
+    .then(r=>r.ok?r.json():null)
+    .then(j=>{ if(j && c) c.seen_until=Math.max(c.seen_until||0,j.seen_until||0); })
+    .catch(()=>{ seenPosted[wa]=0; }); // sem conexão: tenta de novo no próximo ciclo
+}
 function unreadCount(c){
-  const seen = seenMap()[c.wa_id] || 0;
+  const seen = Math.max(c.seen_until||0, seenMap()[c.wa_id]||0);
   return c.messages.filter(m => m.ts > seen && (m.direction==='in' || (m.direction==='internal' && m.author !== $('author').value))).length;
 }
 
@@ -317,6 +331,11 @@ async function load(){
   if(r.status===401){ showLogin(); return; }
   if(!r.ok) return;
   convs = await r.json();
+  for(const c of convs){
+    seenPosted[c.wa_id]=Math.max(seenPosted[c.wa_id]||0,c.seen_until||0);
+    const local=seenMap()[c.wa_id]||0;
+    if(local>(c.seen_until||0)) markSeen(c.wa_id,local); // migra o lido antigo deste aparelho pro servidor
+  }
   renderList();
   if(current){
     const i = convs.findIndex(c => c.wa_id===current);
@@ -337,7 +356,9 @@ function openC(i, keep){
   if(!c) return;
   const switching = current !== c.wa_id;
   if(switching){ saveDraft(); current = c.wa_id; renderSig = ""; restoreDraft(); }
-  if(c.last) markSeen(c.wa_id, c.last.ts);
+  // só marca lida (pra todos os aparelhos) se a tela está visível:
+  // aba esquecida aberta em segundo plano não apaga o aviso dos outros
+  if(c.last && document.visibilityState==='visible') markSeen(c.wa_id, c.last.ts);
   document.body.classList.add('open');
   $('chat-avatar').textContent = c.internal ? '👥' : initials(c.name, c.wa_id);
   $('chat-avatar').style.background = c.internal ? '#008069' : colorFor(c.wa_id);
@@ -393,7 +414,12 @@ $('q').oninput = renderList;
 /* quem responde fica guardado neste aparelho */
 const savedAuthor = localStorage.getItem('mm-author');
 if(['Rock','Diego','Gustavo'].includes(savedAuthor)) $('author').value = savedAuthor;
-$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} };
+$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} renderList(); };
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState!=='visible' || !current) return;
+  const c=convs.find(x=>x.wa_id===current);
+  if(c?.last){ markSeen(c.wa_id,c.last.ts); renderList(); }
+});
 
 /* rascunho por conversa: trocar de cliente não perde o que estava digitado */
 const drafts = {};

@@ -238,7 +238,7 @@ function seenMap(){ try{ return JSON.parse(localStorage.getItem('mm-seen')||'{}'
 function markSeen(wa, ts){ const m=seenMap(); m[wa]=ts; try{ localStorage.setItem('mm-seen', JSON.stringify(m)); }catch{} }
 function unreadCount(c){
   const seen = seenMap()[c.wa_id] || 0;
-  return c.messages.filter(m => m.direction==='in' && m.ts > seen).length;
+  return c.messages.filter(m => m.ts > seen && (m.direction==='in' || (m.direction==='internal' && m.author !== $('author').value))).length;
 }
 
 function showLogin(message){
@@ -296,10 +296,10 @@ function renderList(){
     const prevText = last ? (last.transcript ? '🎤 '+last.transcript : last.text || '') : 'Nova conversa — toque para chamar';
     const prev = ticksHtml(last) + esc(prevText);
     return `<div class="conv ${c.wa_id===current?'active':''}" onclick="openC(${i})">
-      <div class="avatar" style="background:${colorFor(c.wa_id)}">${esc(initials(c.name,c.wa_id))}</div>
+      <div class="avatar" style="background:${c.internal?'#008069':colorFor(c.wa_id)}">${c.internal?'👥':esc(initials(c.name,c.wa_id))}</div>
       <div class="mid">
         <div class="name">${esc(c.name || fmtPhone(c.wa_id))}</div>
-        <div class="prev ${unread?'unread':''}">${prev}</div>
+        <div class="prev ${unread?'unread':''}">${c.needs_diego?'⚠️ Precisa do Diego • ':''}${prev}</div>
       </div>
       <div class="right">
         <time class="${unread?'unread':''}">${last?.ts ? fmtListTime(last.ts) : ''}</time>
@@ -339,10 +339,11 @@ function openC(i, keep){
   if(switching){ saveDraft(); current = c.wa_id; renderSig = ""; restoreDraft(); }
   if(c.last) markSeen(c.wa_id, c.last.ts);
   document.body.classList.add('open');
-  $('chat-avatar').textContent = initials(c.name, c.wa_id);
-  $('chat-avatar').style.background = colorFor(c.wa_id);
+  $('chat-avatar').textContent = c.internal ? '👥' : initials(c.name, c.wa_id);
+  $('chat-avatar').style.background = c.internal ? '#008069' : colorFor(c.wa_id);
   $('chat-name').textContent = c.name || fmtPhone(c.wa_id);
-  $('chat-sub').textContent = fmtPhone(c.wa_id);
+  $('chat-sub').textContent = c.internal ? 'Diego, Gustavo e Rock • interno, não vai para o cliente' : fmtPhone(c.wa_id);
+  textEl.placeholder = c.internal ? 'Mensagem interna para a equipe' : 'Digite uma mensagem';
   const sig = c.messages.map(m => [m.id,m.status,m.transcript||'',m.text].join(':')).join('|');
   if(keep && sig === renderSig){ renderList(); return; }
   if(keep && userBusyInChat()){ renderList(); return; } // tenta de novo no próximo ciclo
@@ -352,7 +353,7 @@ function openC(i, keep){
     const day = fmtDay(m.ts);
     if(day !== lastDay){ html += `<div class="day">${esc(day)}</div>`; lastDay = day; }
     const time = new Date(m.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-    const author = m.direction==='out' && m.author ? `<span class="author">${esc(m.author)}</span>` : '';
+    const author = (m.direction==='out' || m.direction==='internal') && m.author ? `<span class="author">${esc(m.author)}${m.direction==='internal'?' • interno':''}</span>` : '';
     const ticks = m.direction==='out' ? ' ' + ticksHtml(m).trimEnd() : '';
     let media = '';
     if(m.media_id && m.type==='image')
@@ -371,11 +372,11 @@ function openC(i, keep){
     const body = placeholder ? '' : linkify(esc(m.text));
     const copyBtn = (!placeholder && m.text)
       ? `<button class="copy" type="button" onclick="copyMsg(${mi})" title="Copiar mensagem">⧉ Copiar</button>` : '';
-    html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${copyBtn}${author}${media}${body}<span class="meta">${time}${ticks}</span></div>`;
+    html += `<div class="bubble ${m.direction==='in'?'in':'out'}">${copyBtn}${author}${media}${body}<span class="meta">${time}${ticks}</span></div>`;
   });
   const box = $('msgs');
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
-  box.innerHTML = html || '<div class="empty">Nenhuma mensagem nesta conversa.<br>Digite abaixo para chamar o cliente.</div>';
+  box.innerHTML = html || `<div class="empty">${c.internal?'Conversa interna da equipe.<br>Digite abaixo ou anexe uma foto.':'Nenhuma mensagem nesta conversa.<br>Digite abaixo para chamar o cliente.'}</div>`;
   if(!keep || nearBottom) box.scrollTop = box.scrollHeight;
   renderList();
   if(!keep && matchMedia('(min-width:761px)').matches) $('text').focus();
@@ -491,7 +492,7 @@ async function sendFile(file, opts={}){
       return false;
     }
     if(!opts.voice){ textEl.value=''; drafts[current]=''; autoGrow(); }
-    toast(kindName[0].toUpperCase()+kindName.slice(1)+' enviado ✓');
+    toast(current==='equipe' ? kindName[0].toUpperCase()+kindName.slice(1)+' salvo na Equipe ✓' : kindName[0].toUpperCase()+kindName.slice(1)+' enviado ✓');
     await load();
     return true;
   }catch{

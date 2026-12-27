@@ -163,15 +163,34 @@ export function decideRock({ messages, state = {}, now = new Date(), isFirst = f
       || /\b(sou|trabalho) (da|na|com a) .{0,30}\b(representacoes|distribuidora|importadora)\b/.test(t))
     return escalate("representante");
 
-  // Venda de usado/troca: texto /2 completo, direto, sem qualificar antes.
-  const sellingUsed = /\b(quero vender|vender meu|vender minha|vendo meu|vendo minha|voces compram|compram usado|aceita(m)? troca|troca(m)? usado|usado como parte|avaliar meu|avaliar minha|tenho .{0,40}pra vender|tenho .{0,40}para vender)\b/.test(t);
+  // Venda de usado/troca: ler a mensagem primeiro. Na primeira conversa,
+  // boas-vindas do Rock e, na sequência, o texto /2 completo — nunca só
+  // boas-vindas, nunca qualificar antes. Quem quer COMPRAR usado/seminovo
+  // não entra aqui (segue o SDR normal).
+  const buyingUsed = /\b(quero comprar|comprar um|comprar uma|procuro|busco|tenho interesse|voces tem|tem algum|tem alguma|tem disponivel)\b/.test(t)
+    && !/\b(vender|vendo|troca|trocar|desapeg)/.test(t);
+  const sellingUsed = !buyingUsed && (
+    /\b(quero vender|queria vender|vender meu|vender minha|vender uns|vender um|vender uma|vendo meu|vendo minha|vendo uns|vendo um|vendo uma|desapeg\w*|passar pra frente|passar para frente)\b/.test(t)
+    || /\b(voces|vcs) (compram|pegam|aceitam|negociam)\b/.test(t)
+    || /\b(compram|pegam|aceitam) (usado|usados|troca|instrumento|equipamento)\b/.test(t)
+    || /\b(aceita|aceitam|faz|fazem) troca\b|\btrocar (meu|minha|um|uma|uns)\b|\btroca (meu|minha)\b|\busado como (parte|entrada)\b|\bcomo parte (do|de) pagamento\b/.test(t)
+    || /\b(avaliar|avaliacao|quanto vale|quanto pagam|quanto voces pagam)\b.{0,40}\b(meu|minha|usado|usada|instrumento|guitarra|violao|baixo|teclado)\b/.test(t)
+    || /\b(negociar|negociacao) (meu|minha|uns|um|uma|instrumento|equipamento)\b/.test(t)
+    // "tenho uns instrumentos usados", "tenho uma guitarra usada aqui":
+    // quem tem o usado e chamou a loja quer negociar (compra já excluída).
+    || /\btenho\b(?!.{0,20}\binteresse\b).{0,50}\busad[oa]s?\b/.test(t)
+    || /\b(instrumentos|equipamentos) usados\b.{0,40}\b(vender|negociar|troca|interesse|pega|compram|aceita)/.test(t)
+    || /\btenho .{0,40}(pra|para) vender\b/.test(t)
+  );
   if (sellingUsed) {
+    const intro = isFirst || returning || !s.welcomed ? `${welcomeIntro(now)} ` : "";
+    s.welcomed = true;
     if (/\b(sax|flauta|clarinete|trompete|trombone|violino|violoncelo|bateria|prato|caixa de bateria|tons)\b/.test(t)) {
       s.stage = "usado_recusado";
-      return reply("Obrigado por chamar! 🎸 Infelizmente a gente não pega instrumento de sopro, percussão ou orquestra. Se tiver guitarra, violão, baixo ou teclado pra negociar, me conta que eu te explico como funciona.");
+      return reply(`${intro}Obrigado por chamar! 🎸 Infelizmente a gente não pega instrumento de sopro, percussão ou orquestra. Se tiver guitarra, violão, baixo ou teclado pra negociar, me conta que eu te explico como funciona.`);
     }
     s.stage = "usado_aguardando_foto";
-    return reply(USED_TEXT, { reason: "usado_2" });
+    return reply([`${intro}Ah sim, vou te explicar como funciona 👇`, USED_TEXT], { reason: "usado_2" });
   }
   if (s.stage === "usado_aguardando_foto" && /\b(quanto|valor|preco|paga|oferece)\b/.test(t))
     return reply("A gente não avalia por foto nem passa preço antes de ver o instrumento 🎸 Manda uma foto dele aqui primeiro, por favor, que eu já encaminho pra avaliação da loja.");

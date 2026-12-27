@@ -20,6 +20,8 @@
 
 import express from "express";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
 const {
   VERIFY_TOKEN,
@@ -34,7 +36,17 @@ if (!VERIFY_TOKEN) console.warn("[aviso] VERIFY_TOKEN não definido — a verifi
 if (!WHATSAPP_TOKEN) console.warn("[aviso] WHATSAPP_TOKEN não definido — o envio de mensagens vai falhar.");
 if (!APP_SECRET) console.warn("[aviso] APP_SECRET não definido — a validação de assinatura vai ser pulada (não usar em produção).");
 
+
+// --- Caixa de entrada: armazenamento simples em arquivo JSON ---
+// ATENÇÃO Render Free: disco efêmero, some em redeploy. Produção: Postgres (DATABASE_URL) ou disco pago.
+const DATA_FILE = process.env.DATA_FILE || path.join(process.cwd(), "inbox-data.json");
+let db = { messages: [] };
+try { db = JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); } catch {}
+const save = () => { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch(e){ console.error("[inbox] salvar", e.message); } };
+function storeMessage(m){ if(!db.messages.some(x=>x.id===m.id)){ db.messages.push(m); save(); } }
+
 const app = express();
+app.use((req,res,next)=>req.path==="/webhook"?next():express.json({limit:"1mb"})(req,res,next));
 
 // A Meta assina o POST com HMAC-SHA256 do corpo cru, usando o App Secret.
 // Por isso o corpo precisa chegar cru aqui; o parse de JSON é feito depois.
@@ -103,6 +115,8 @@ app.post("/webhook", (req, res) => {
         // Aqui entra a lógica da Muse: qualificar, responder, etc.
         // Exemplo: se for texto, o corpo está em message.text?.body
         // NÃO responder automaticamente aqui até o teste ser aprovado pelo Diego.
+        const contact=(value.contacts||[]).find(c=>c.wa_id===message.from);
+        storeMessage({id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||`[${message.type}]`, ts:Number(message.timestamp)*1000||Date.now(), status:"received"});
         handleIncomingMessage({ from: message.from, message, metadata: value.metadata });
       }
 
@@ -176,6 +190,37 @@ export async function sendTemplate(to, templateName, languageCode = "pt_BR", com
 
 // Saúde do servidor (para conferir que está no ar antes de cadastrar na Meta)
 app.get("/health", (_req, res) => res.json({ ok: true, phone_number_id: PHONE_NUMBER_ID }));
+
+
+// --- Login simples (senha única da loja em INBOX_PASSWORD, cookie assinado) ---
+const INBOX_PASSWORD = process.env.INBOX_PASSWORD || "";
+function sessionToken(){ return crypto.createHmac("sha256", INBOX_PASSWORD||"sem-senha").update("mercado-musical-inbox").digest("hex"); }
+function authed(req){ return INBOX_PASSWORD && (req.headers.cookie||"").includes("inbox="+sessionToken()); }
+app.post("/api/login",(req,res)=>{
+  if(!INBOX_PASSWORD) return res.status(503).json({error:"INBOX_PASSWORD não configurada no servidor"});
+  const ok = crypto.timingSafeEqual(Buffer.from(String(req.body?.password||"").padEnd(64).slice(0,64)), Buffer.from(INBOX_PASSWORD.padEnd(64).slice(0,64)));
+  if(!ok) return res.status(401).json({error:"senha incorreta"});
+  res.setHeader("Set-Cookie",`inbox=${sessionToken()}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`);
+  res.json({ok:true});
+});
+app.get("/api/conversations",(req,res)=>{
+  if(!authed(req)) return res.status(401).json({error:"login"});
+  const by={};
+  for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name) by[m.wa_id].name=m.name; }
+  const list=Object.values(by).map(c=>({...c,last:c.messages.at(-1)})).sort((a,b)=>b.last.ts-a.last.ts);
+  res.json(list);
+});
+app.post("/api/reply",async(req,res)=>{
+  if(!authed(req)) return res.status(401).json({error:"login"});
+  const {wa_id,text,author}=req.body||{};
+  if(!wa_id||!text) return res.status(400).json({error:"wa_id e text obrigatórios"});
+  const data=await sendText(wa_id,text);
+  if(!data) return res.status(502).json({error:"Graph API recusou o envio (janela 24h/token/phone id)"});
+  const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:"text",text,ts:Date.now(),status:"sent",author:author||"loja"};
+  storeMessage(m); res.json(m);
+});
+app.get("/",(_req,res)=>res.sendFile(path.join(process.cwd(),"public","index.html")));
+app.use(express.static(path.join(process.cwd(),"public")));
 
 app.listen(Number(PORT), () => {
   console.log(`[webhook] ouvindo na porta ${PORT} — GET /webhook e POST /webhook prontos`);

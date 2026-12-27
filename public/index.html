@@ -4,14 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mercado Musical — WhatsApp</title>
+<link rel="icon" type="image/jpeg" href="/logo-mercado-musical.jpg">
+<link rel="apple-touch-icon" href="/logo-mercado-musical.jpg">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#008069">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mercado Musical">
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:#d9dbd5;color:#111b21}
-button,input{font:inherit}
+button,input,textarea,select{font:inherit}
+::selection{background:#b6e7c9}
 #app{height:100dvh;display:grid;grid-template-columns:minmax(300px,380px) 1fr;max-width:1600px;margin:auto;background:#fff;box-shadow:0 0 24px #0002}
 /* lista */
 #side{display:flex;flex-direction:column;border-right:1px solid #e9edef;min-height:0;background:#fff}
-#side-head{background:#008069;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px}
-#side-head .logo{width:42px;height:42px;border-radius:50%;background:#fff;color:#008069;display:grid;place-items:center;font-weight:800;font-size:15px;flex:0 0 auto}
+#side-head{background:#008069;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px}
+#side-head .logo{width:46px;height:46px;border-radius:10px;object-fit:cover;flex:0 0 auto;background:#ffd91a}
 #side-head b{font-size:17px;display:block;line-height:1.15}#side-head small{opacity:.9}
 #search{padding:8px 12px;background:#fff;border-bottom:1px solid #f0f2f5}
 #search input{width:100%;border:0;background:#f0f2f5;border-radius:9px;padding:10px 14px;outline:none}
@@ -27,7 +35,7 @@ button,input{font:inherit}
 .transcript{display:block;background:#f0f2f5;border-radius:7px;padding:7px 9px;margin:4px 0;font-size:14px}
 .transcript b{color:#008069}
 #list{overflow:auto;flex:1}
-.conv{display:flex;gap:12px;padding:12px 14px;cursor:pointer;border-bottom:1px solid #f0f2f5;align-items:center}
+.conv{display:flex;gap:12px;padding:12px 14px;cursor:pointer;border-bottom:1px solid #f0f2f5;align-items:center;user-select:none;-webkit-user-select:none}
 .conv:hover{background:#f5f6f6}.conv.active{background:#f0f2f5}
 .avatar{width:49px;height:49px;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:700;font-size:17px;flex:0 0 auto;text-transform:uppercase}
 .conv .mid{flex:1;min-width:0}.conv .name{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -38,33 +46,66 @@ button,input{font:inherit}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#25d366;color:#fff;font-size:12px;font-weight:700;margin-top:5px}
 .empty{padding:28px 22px;color:#667781;text-align:center;line-height:1.5}
 /* conversa */
-#chat{display:flex;flex-direction:column;min-height:0;background:#efeae2;background-image:radial-gradient(#d8d0c3 1px,transparent 1px);background-size:22px 22px}
+#chat{display:flex;flex-direction:column;min-height:0;background:#efeae2;background-image:radial-gradient(#d8d0c3 1px,transparent 1px);background-size:22px 22px;position:relative}
 #chat-head{background:#f0f2f5;padding:8px 16px;display:flex;align-items:center;gap:12px;min-height:65px;border-bottom:1px solid #e9edef}
 #back{display:none;border:0;background:none;font-size:24px;cursor:pointer;padding:4px 8px 4px 0;color:#54656f}
 #chat-head .avatar{width:42px;height:42px;font-size:15px}
 #chat-name{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chat-sub{font-size:13px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #msgs{flex:1;overflow:auto;padding:18px 7%;display:flex;flex-direction:column}
-.day{align-self:center;background:#fff;color:#54656f;font-size:12.5px;padding:6px 12px;border-radius:8px;box-shadow:0 1px 1px #0002;margin:10px 0}
-.bubble{max-width:min(65%,620px);padding:7px 9px 5px;border-radius:8px;margin:2px 0;box-shadow:0 1px 1px #0003;font-size:15px;line-height:1.4;white-space:pre-wrap;word-break:break-word;position:relative}
+.day{align-self:center;background:#fff;color:#54656f;font-size:12.5px;padding:6px 12px;border-radius:8px;box-shadow:0 1px 1px #0002;margin:10px 0;user-select:none}
+.bubble{max-width:min(65%,620px);padding:7px 9px 5px;border-radius:8px;margin:2px 0;box-shadow:0 1px 1px #0003;font-size:15px;line-height:1.4;white-space:pre-wrap;word-break:break-word;position:relative;
+  user-select:text;-webkit-user-select:text;cursor:text}
 .bubble.in{align-self:flex-start;background:#fff;border-top-left-radius:0}
 .bubble.out{align-self:flex-end;background:#d9fdd3;border-top-right-radius:0}
-.bubble .meta{float:right;margin:10px 0 0 14px;font-size:11.5px;color:#667781;white-space:nowrap}
-.bubble .author{display:block;font-size:12.5px;font-weight:700;color:#008069;margin-bottom:2px}
+.bubble .meta{float:right;margin:10px 0 0 14px;font-size:11.5px;color:#667781;white-space:nowrap;user-select:none}
+.bubble .meta .read{color:#53bdeb;font-weight:700}
+.bubble .author{display:block;font-size:12.5px;font-weight:700;color:#008069;margin-bottom:2px;user-select:none}
+.bubble a{color:#027eb5}
+.bubble audio{width:min(300px,68vw);height:40px;display:block}
+.bubble img.photo{max-width:100%;border-radius:8px;display:block;margin-bottom:4px}
+.dl{display:inline-block;background:#008069;color:#fff!important;text-decoration:none;padding:7px 12px;border-radius:16px;font-size:13px;font-weight:700;margin:2px 0 5px;user-select:none}
+.copy{position:absolute;top:-12px;right:6px;border:1px solid #e9edef;background:#fff;border-radius:14px;padding:3px 9px;font-size:12px;cursor:pointer;opacity:0;pointer-events:none;box-shadow:0 1px 3px #0003;user-select:none}
+.bubble:hover .copy,.bubble:focus-within .copy{opacity:1;pointer-events:auto}
+@media(hover:none){.copy{opacity:.85;pointer-events:auto}}
 #welcome{flex:1;display:grid;place-items:center;text-align:center;color:#41525d;padding:24px}
+#welcome img{width:150px;height:150px;border-radius:22px;object-fit:cover;margin:0 auto 16px;display:block;box-shadow:0 2px 10px #0002}
 #welcome .big{font-size:26px;font-weight:300;margin-bottom:8px}
-#composer{background:#f0f2f5;padding:10px 14px;display:flex;gap:10px;align-items:flex-end}
+/* composer, igual WhatsApp: campo redondo, clipe, emoji, mic vira enviar */
+#composer{background:#f0f2f5;padding:8px 12px;display:flex;gap:8px;align-items:flex-end}
 #author-wrap{display:flex;flex-direction:column;gap:2px}
 #author-wrap label{font-size:11px;color:#667781;padding-left:4px}
-#author{width:92px;border:0;border-radius:18px;padding:10px 12px;background:#fff;outline:none;font-size:14px}
-#text{flex:1;border:0;border-radius:22px;padding:13px 18px;background:#fff;outline:none;font-size:16px;min-width:0}
-#attach,#mic{width:46px;height:46px;border:0;border-radius:50%;background:#fff;font-size:20px;cursor:pointer;flex:0 0 auto}#send{width:50px;height:50px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:21px;cursor:pointer;flex:0 0 auto;display:grid;place-items:center}
-#send:disabled{opacity:.55;cursor:wait}
+#author{border:0;border-radius:18px;padding:10px 8px;background:#fff;outline:none;font-size:14px;max-width:96px}
+#text-wrap{flex:1;display:flex;align-items:flex-end;background:#fff;border-radius:24px;padding:4px 6px 4px 4px;min-width:0}
+#text{flex:1;border:0;padding:10px 8px;background:transparent;outline:none;font-size:16px;min-width:0;resize:none;max-height:120px;line-height:1.35;font-family:inherit}
+.icon-btn{width:42px;height:42px;border:0;border-radius:50%;background:transparent;font-size:21px;cursor:pointer;flex:0 0 auto;color:#54656f;display:grid;place-items:center}
+.icon-btn:hover{background:#e9edef}
+#send,#mic{width:50px;height:50px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:21px;cursor:pointer;flex:0 0 auto;display:grid;place-items:center}
+#send:disabled,#mic:disabled{opacity:.55;cursor:wait}
+#emoji-panel{display:none;background:#fff;border-top:1px solid #e9edef;padding:10px 14px;font-size:24px;line-height:1.7}
+#emoji-panel.show{display:block}
+#emoji-panel button{border:0;background:none;font-size:24px;cursor:pointer;padding:2px 4px;border-radius:8px}
+#emoji-panel button:hover{background:#f0f2f5}
+/* gravando / prévia do áudio */
+#rec-bar{display:none;background:#f0f2f5;padding:10px 14px;align-items:center;gap:12px}
+#rec-bar.show{display:flex}
+#rec-dot{width:14px;height:14px;border-radius:50%;background:#e53935;flex:0 0 auto;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}
+#rec-time{font-size:17px;font-variant-numeric:tabular-nums;min-width:52px}
+#rec-bar audio{flex:1;min-width:0;height:40px}
+#rec-bar .spacer{flex:1}
+.rec-btn{border:0;border-radius:22px;padding:11px 18px;font-weight:700;cursor:pointer;font-size:15px}
+#rec-cancel{background:#fff;color:#c62828}
+#rec-stop,#rec-send{background:#00a884;color:#fff}
+#drop-hint{position:absolute;inset:0;background:#008069d9;color:#fff;display:none;place-items:center;font-size:22px;font-weight:700;z-index:15;text-align:center;padding:20px}
+#drop-hint.show{display:grid}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(20px);background:#111b21;color:#fff;padding:12px 20px;border-radius:24px;font-size:15px;max-width:min(92vw,560px);text-align:center;opacity:0;pointer-events:none;transition:.25s;z-index:60;box-shadow:0 4px 18px #0005}
+#toast.show{opacity:1;transform:translateX(-50%)}
 /* login */
-#login{position:fixed;inset:0;background:#00a884;display:none;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;z-index:20}
+#login{position:fixed;inset:0;background:#00a884;display:none;align-items:flex-start;justify-content:center;padding:10vh 16px 16px;z-index:20}
 #login.show{display:flex}
 #login form{background:#fff;border-radius:12px;box-shadow:0 8px 30px #0004;padding:30px 28px;width:100%;max-width:380px;text-align:center}
-#login .logo{width:64px;height:64px;margin:0 auto 14px;border-radius:50%;background:#00a884;color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px}
+#login .logo{width:110px;height:110px;margin:0 auto 14px;border-radius:20px;object-fit:cover;display:block}
 #login h2{margin:0 0 6px;font-size:21px;font-weight:600}
 #login p{margin:0 0 16px;color:#667781;font-size:14.5px;line-height:1.45}
 #login input{width:100%;border:1px solid #d1d7db;border-radius:9px;padding:13px 14px;font-size:16px;outline:none;margin-bottom:12px}
@@ -80,8 +121,8 @@ button,input{font:inherit}
   #back{display:block}
   #msgs{padding:14px 12px}
   .bubble{max-width:84%}
-  #author{width:74px}
-  #composer{padding:8px}
+  #author{max-width:76px}
+  #composer{padding:6px}
 }
 </style>
 </head>
@@ -89,7 +130,7 @@ button,input{font:inherit}
 <div id="app">
   <aside id="side">
     <div id="side-head">
-      <div class="logo">MM</div>
+      <img class="logo" src="/logo-mercado-musical.jpg" alt="Mercado Musical">
       <div><b>Mercado Musical</b><small>Conversas do WhatsApp da loja</small></div>
     </div>
     <div id="search"><input id="q" type="search" placeholder="🔎  Procurar conversa" aria-label="Procurar conversa"></div>
@@ -106,15 +147,26 @@ button,input{font:inherit}
         <div id="chat-sub">Toque num cliente à esquerda para responder</div>
       </div>
     </div>
-    <div id="msgs"><div id="welcome"><div><div class="big">Caixa de entrada da loja</div>As mensagens dos clientes aparecem aqui.<br>Escolha uma conversa para ver e responder.</div></div></div>
+    <div id="msgs"><div id="welcome"><div><img src="/logo-mercado-musical.jpg" alt="Mercado Musical"><div class="big">Caixa de entrada da loja</div>As mensagens dos clientes aparecem aqui.<br>Escolha uma conversa para ver e responder.</div></div></div>
+    <div id="emoji-panel" aria-label="Emojis"></div>
+    <div id="rec-bar" aria-live="polite"></div>
     <form id="composer">
       <div id="author-wrap">
         <label for="author">Quem responde</label>
-        <input id="author" placeholder="Seu nome" autocomplete="name">
+        <select id="author" aria-label="Quem responde">
+          <option>Rock</option><option>Diego</option><option>Gustavo</option>
+        </select>
       </div>
-      <button id="attach" type="button" title="Anexar foto, áudio ou arquivo" aria-label="Anexar">📎</button><input id="file" type="file" accept="image/*,audio/*,.pdf" hidden><button id="mic" type="button" title="Gravar áudio" aria-label="Gravar áudio">🎤</button><input id="text" placeholder="Digite uma mensagem" autocomplete="off" aria-label="Digite uma mensagem">
-      <button id="send" type="submit" aria-label="Enviar mensagem" title="Enviar">➤</button>
+      <div id="text-wrap">
+        <button id="emoji" class="icon-btn" type="button" title="Emoji" aria-label="Emoji">😊</button>
+        <textarea id="text" rows="1" placeholder="Digite uma mensagem" autocomplete="off" aria-label="Digite uma mensagem"></textarea>
+        <button id="attach" class="icon-btn" type="button" title="Anexar foto, áudio ou arquivo" aria-label="Anexar">📎</button>
+        <input id="file" type="file" accept="image/jpeg,image/png,audio/*,.pdf" hidden>
+      </div>
+      <button id="mic" type="button" title="Gravar áudio" aria-label="Gravar áudio">🎤</button>
+      <button id="send" type="submit" aria-label="Enviar mensagem" title="Enviar" hidden>➤</button>
     </form>
+    <div id="drop-hint">Solte aqui para enviar 📎</div>
   </section>
 </div>
 
@@ -130,7 +182,7 @@ button,input{font:inherit}
 
 <div id="login" role="dialog" aria-modal="true" aria-labelledby="login-title">
   <form id="login-form">
-    <div class="logo">MM</div>
+    <img class="logo" src="/logo-mercado-musical.jpg" alt="Mercado Musical">
     <h2 id="login-title">Mercado Musical</h2>
     <p>Digite a senha da caixa de entrada<br>para ver as conversas dos clientes.</p>
     <input id="login-password" type="password" placeholder="Senha" autocomplete="current-password" required>
@@ -138,9 +190,10 @@ button,input{font:inherit}
     <button id="login-button" type="submit">Entrar</button>
   </form>
 </div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
-let current = null, convs = [], loginVisible = false;
+let current = null, convs = [], loginVisible = false, renderSig = "", busy = false;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS = ['#00a884','#7f66ff','#e91e63','#fb8c00','#039be5','#8e24aa','#43a047','#6d4c41','#546e7a','#c0ca33'];
@@ -169,6 +222,20 @@ function fmtPhone(wa){
   const s=String(wa||'');
   const m=s.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
   return m ? `+55 ${m[1]} ${m[2]}-${m[3]}` : s;
+}
+let toastTimer;
+function toast(msg, ms=4200){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'), ms);
+}
+/* links clicáveis, igual WhatsApp (texto já escapado antes) */
+function linkify(escaped){
+  return escaped.replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+)/g, url => {
+    const trail = url.match(/[.,;:!?)]+$/);
+    const clean = trail ? url.slice(0,-trail[0].length) : url;
+    const href = clean.startsWith('www.') ? 'https://'+clean : clean;
+    return `<a href="${href}" target="_blank" rel="noopener">${clean}</a>` + (trail?trail[0]:'');
+  });
 }
 /* não lidas: guardadas neste aparelho (última mensagem vista por conversa) */
 function seenMap(){ try{ return JSON.parse(localStorage.getItem('mm-seen')||'{}'); }catch{ return {}; } }
@@ -221,7 +288,7 @@ function renderList(){
   $('list').innerHTML = visible.map(c => {
     const i = convs.indexOf(c);
     const unread = c.wa_id === current ? 0 : unreadCount(c);
-    const last = c.last || {};
+    const last = c.last || null;
     const prev = last ? (last.direction==='out' ? '✓✓ ' : '') + (last.transcript ? '🎤 '+last.transcript : last.text || '') : 'Nova conversa — toque para chamar';
     return `<div class="conv ${c.wa_id===current?'active':''}" onclick="openC(${i})">
       <div class="avatar" style="background:${colorFor(c.wa_id)}">${esc(initials(c.name,c.wa_id))}</div>
@@ -230,7 +297,7 @@ function renderList(){
         <div class="prev ${unread?'unread':''}">${esc(prev)}</div>
       </div>
       <div class="right">
-        <time class="${unread?'unread':''}">${last.ts ? fmtListTime(last.ts) : ''}</time>
+        <time class="${unread?'unread':''}">${last?.ts ? fmtListTime(last.ts) : ''}</time>
         ${unread ? `<span class="badge">${unread}</span>` : ''}
       </div>
     </div>`;
@@ -241,9 +308,9 @@ async function load(){
   if(loginVisible) return;
   let r;
   try{ r = await fetch('/api/conversations'); }
-  catch{ $('list').innerHTML = '<div class="empty">Sem conexão com o servidor.<br>Tentando de novo…</div>'; return; }
+  catch{ return; }
   if(r.status===401){ showLogin(); return; }
-  if(!r.ok){ $('list').innerHTML = '<div class="empty">Erro ao carregar as conversas.<br>Tentando de novo…</div>'; return; }
+  if(!r.ok) return;
   convs = await r.json();
   renderList();
   if(current){
@@ -252,65 +319,149 @@ async function load(){
   }
 }
 
+/* não redesenhar por cima de quem está selecionando texto ou ouvindo áudio:
+   era isso que fazia a seleção "sumir" a cada atualização */
+function userBusyInChat(){
+  const sel = window.getSelection();
+  if(sel && !sel.isCollapsed && $('msgs').contains(sel.anchorNode)) return true;
+  return [...$('msgs').querySelectorAll('audio')].some(a => !a.paused && !a.ended);
+}
+
 function openC(i, keep){
   const c = convs[i];
   if(!c) return;
-  current = c.wa_id;
+  const switching = current !== c.wa_id;
+  if(switching){ saveDraft(); current = c.wa_id; renderSig = ""; restoreDraft(); }
   if(c.last) markSeen(c.wa_id, c.last.ts);
   document.body.classList.add('open');
   $('chat-avatar').textContent = initials(c.name, c.wa_id);
   $('chat-avatar').style.background = colorFor(c.wa_id);
   $('chat-name').textContent = c.name || fmtPhone(c.wa_id);
   $('chat-sub').textContent = fmtPhone(c.wa_id);
+  const sig = c.messages.map(m => [m.id,m.status,m.transcript||'',m.text].join(':')).join('|');
+  if(keep && sig === renderSig){ renderList(); return; }
+  if(keep && userBusyInChat()){ renderList(); return; } // tenta de novo no próximo ciclo
+  renderSig = sig;
   let html = '', lastDay = '';
-  for(const m of c.messages){
+  c.messages.forEach((m, mi) => {
     const day = fmtDay(m.ts);
     if(day !== lastDay){ html += `<div class="day">${esc(day)}</div>`; lastDay = day; }
     const time = new Date(m.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
     const author = m.direction==='out' && m.author ? `<span class="author">${esc(m.author)}</span>` : '';
-    const ticks = m.direction==='out' ? ' ✓✓' : '';
-    let media=''; if(m.media_id&&m.type==='image') media=`<a href="/api/media/${m.media_id}" target="_blank"><img src="/api/media/${m.media_id}" style="max-width:100%;border-radius:8px;display:block;margin-bottom:4px"></a><a href="/api/media/${m.media_id}?download=1" download style="display:inline-block;background:#008069;color:#fff;text-decoration:none;padding:7px 12px;border-radius:16px;font-size:13px;font-weight:700;margin:2px 0 5px">⬇ Baixar foto</a><br>`;
-    if(m.type==='audio') media=(m.transcript?`<span class="transcript"><b>🎤 Transcrição:</b> ${esc(m.transcript)}</span>`:m.transcript_status==='transcrevendo'?'<span class="transcript">🎤 Transcrevendo áudio…</span>':'')+media;
-    if(m.media_id&&m.type==='audio') media=`<audio controls src="/api/media/${m.media_id}" style="max-width:100%"></audio><br><a href="/api/media/${m.media_id}?download=1" download style="font-size:13px;color:#008069;font-weight:700">⬇ Baixar áudio</a><br>`;
-    if(m.media_id&&m.type==='document') media=`<a href="/api/media/${m.media_id}" target="_blank">Abrir arquivo</a> · <a href="/api/media/${m.media_id}?download=1" download>Baixar</a><br>`;
-    html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${author}${media}${esc(m.text)}<span class="meta">${time}${ticks}</span></div>`;
-  }
+    let ticks = '';
+    if(m.direction==='out'){
+      if(m.status==='read') ticks = ' <span class="read">✓✓</span>';
+      else if(m.status==='delivered') ticks = ' ✓✓';
+      else if(m.status==='failed') ticks = ' ⚠';
+      else ticks = ' ✓';
+    }
+    let media = '';
+    if(m.media_id && m.type==='image')
+      media = `<a href="/api/media/${m.media_id}" target="_blank"><img class="photo" src="/api/media/${m.media_id}" alt="Foto"></a><a class="dl" href="/api/media/${m.media_id}?download=1" download>⬇ Baixar foto</a><br>`;
+    if(m.media_id && m.type==='audio')
+      media = `<audio controls preload="metadata" src="/api/media/${m.media_id}"></audio><a class="dl" href="/api/media/${m.media_id}?download=1" download>⬇ Baixar áudio</a><br>`;
+    if(m.media_id && m.type==='video')
+      media = `<video controls preload="metadata" src="/api/media/${m.media_id}" style="max-width:100%;border-radius:8px;display:block"></video><a class="dl" href="/api/media/${m.media_id}?download=1" download>⬇ Baixar vídeo</a><br>`;
+    if(m.media_id && m.type==='document')
+      media = `<a href="/api/media/${m.media_id}" target="_blank">📄 Abrir arquivo</a> · <a href="/api/media/${m.media_id}?download=1" download>Baixar</a><br>`;
+    if(m.type==='audio' && m.transcript)
+      media += `<span class="transcript"><b>🎤 Transcrição:</b> ${esc(m.transcript)}</span>`;
+    else if(m.type==='audio' && m.transcript_status==='transcrevendo')
+      media += '<span class="transcript">🎤 Transcrevendo áudio…</span>';
+    const placeholder = /^\[(image|audio|video|document|sticker|unsupported)\]$/.test(m.text||'');
+    const body = placeholder ? '' : linkify(esc(m.text));
+    const copyBtn = (!placeholder && m.text)
+      ? `<button class="copy" type="button" onclick="copyMsg(${mi})" title="Copiar mensagem">⧉ Copiar</button>` : '';
+    html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${copyBtn}${author}${media}${body}<span class="meta">${time}${ticks}</span></div>`;
+  });
   const box = $('msgs');
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
-  box.innerHTML = html || '<div class="empty">Nenhuma mensagem nesta conversa.</div>';
+  box.innerHTML = html || '<div class="empty">Nenhuma mensagem nesta conversa.<br>Digite abaixo para chamar o cliente.</div>';
   if(!keep || nearBottom) box.scrollTop = box.scrollHeight;
   renderList();
   if(!keep && matchMedia('(min-width:761px)').matches) $('text').focus();
 }
+async function copyMsg(mi){
+  const c = convs.find(x => x.wa_id === current);
+  const text = c?.messages[mi]?.text || '';
+  try{ await navigator.clipboard.writeText(text); toast('Mensagem copiada ✓'); }
+  catch{ toast('Não consegui copiar. Selecione o texto com o mouse.'); }
+}
 $('back').onclick = () => document.body.classList.remove('open');
 $('q').oninput = renderList;
 
-/* nome de quem responde fica guardado neste aparelho */
-$('author').value = localStorage.getItem('mm-author') || '';
-$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value.trim()); }catch{} };
+/* quem responde fica guardado neste aparelho */
+const savedAuthor = localStorage.getItem('mm-author');
+if(['Rock','Diego','Gustavo'].includes(savedAuthor)) $('author').value = savedAuthor;
+$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} };
+
+/* rascunho por conversa: trocar de cliente não perde o que estava digitado */
+const drafts = {};
+function saveDraft(){ if(current) drafts[current] = $('text').value; }
+function restoreDraft(){ $('text').value = drafts[current] || ''; autoGrow(); }
+
+/* composer: Enter envia, Shift+Enter pula linha, campo cresce, mic vira enviar */
+const textEl = $('text');
+function autoGrow(){
+  textEl.style.height = 'auto';
+  textEl.style.height = Math.min(textEl.scrollHeight, 120) + 'px';
+  const hasText = !!textEl.value.trim();
+  $('send').hidden = !hasText;
+  $('mic').hidden = hasText;
+}
+textEl.addEventListener('input', autoGrow);
+textEl.addEventListener('keydown', e => {
+  if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('composer').requestSubmit(); }
+});
+textEl.addEventListener('paste', e => {
+  const file = [...(e.clipboardData?.files || [])][0];
+  if(file){ e.preventDefault(); sendFile(file); }
+});
+const chatEl = $('chat');
+chatEl.addEventListener('dragover', e => { e.preventDefault(); $('drop-hint').classList.add('show'); });
+chatEl.addEventListener('dragleave', e => { if(!chatEl.contains(e.relatedTarget)) $('drop-hint').classList.remove('show'); });
+chatEl.addEventListener('drop', e => {
+  e.preventDefault(); $('drop-hint').classList.remove('show');
+  const file = [...(e.dataTransfer?.files || [])][0];
+  if(file) sendFile(file);
+});
+
+/* emojis */
+const EMOJIS = ['😊','👍','🎸','🎶','🙏','😉','🔥','❤️','👏','🤘','😄','✅','📍','🕰','🎤','🥁','🎹','🎺','💥','⭐'];
+$('emoji-panel').innerHTML = EMOJIS.map(e => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
+$('emoji').onclick = () => $('emoji-panel').classList.toggle('show');
+$('emoji-panel').onclick = e => {
+  const em = e.target.dataset?.emoji;
+  if(!em) return;
+  const start = textEl.selectionStart ?? textEl.value.length;
+  textEl.value = textEl.value.slice(0,start) + em + textEl.value.slice(textEl.selectionEnd ?? start);
+  textEl.focus();
+  textEl.selectionStart = textEl.selectionEnd = start + em.length;
+  autoGrow();
+};
 
 $('composer').onsubmit = async e => {
   e.preventDefault();
-  const text = $('text').value.trim();
-  if(!current){ alert('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
-  if(!text) return;
-  const button = $('send');
-  button.disabled = true;
+  const text = textEl.value.trim();
+  if(!current){ toast('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
+  if(!text || busy) return;
+  busy = true; $('send').disabled = true;
   try{
-    const r = await fetch('/api/reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,text,author:$('author').value.trim()})});
+    const r = await fetch('/api/reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,text,author:$('author').value})});
     if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
     if(!r.ok){
       let msg='Não consegui enviar. Tente de novo.';
       try{ msg=(await r.json()).error||msg; }catch{}
-      alert(msg);
+      toast(msg, 7000);
       return;
     }
-    $('text').value = '';
+    textEl.value = ''; drafts[current] = ''; autoGrow();
+    $('emoji-panel').classList.remove('show');
     await load();
-    $('text').focus();
+    textEl.focus();
   }catch{
-    alert('Sem conexão com o servidor. A mensagem não foi enviada.');
-  }finally{ button.disabled=false; }
+    toast('Sem conexão com o servidor. A mensagem não foi enviada.');
+  }finally{ busy = false; $('send').disabled = false; }
 };
 
 $('new-conv').onclick=()=>{ $('new-error').textContent=''; $('new-modal').classList.add('show'); $('new-name').focus(); };
@@ -322,16 +473,90 @@ $('new-form').onsubmit=async e=>{ e.preventDefault();
   await load(); const i=convs.findIndex(x=>x.wa_id===c.wa_id); if(i>=0) openC(i);
 };
 
+async function sendFile(file, opts={}){
+  if(!file) return;
+  if(!current){ toast('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
+  if(busy) return;
+  busy = true;
+  const kindName = file.type.startsWith('image/') ? 'foto' : file.type.startsWith('audio/') ? 'áudio' : 'arquivo';
+  toast('Enviando ' + kindName + '…', 15000);
+  try{
+    const q = new URLSearchParams({wa_id:current, author:$('author').value,
+      caption: opts.caption ?? textEl.value.trim(), name: file.name || kindName});
+    if(opts.voice) q.set('voice','1');
+    const r = await fetch('/api/media?'+q,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
+    if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return false; }
+    if(!r.ok){
+      let msg='Não consegui enviar o ' + kindName + '.';
+      try{ msg=(await r.json()).error||msg; }catch{}
+      toast(msg, 8000);
+      return false;
+    }
+    if(!opts.voice){ textEl.value=''; drafts[current]=''; autoGrow(); }
+    toast(kindName[0].toUpperCase()+kindName.slice(1)+' enviado ✓');
+    await load();
+    return true;
+  }catch{
+    toast('Sem conexão com o servidor. O ' + kindName + ' não foi enviado.');
+    return false;
+  }finally{ busy = false; }
+}
+$('attach').onclick=()=>$('file').click();
+$('file').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; sendFile(f); };
+
+/* gravar áudio: mic -> gravando (tempo + cancelar) -> ouvir -> enviar */
+let recorder=null, recChunks=[], recStream=null, recTimer=null, recStart=0, recCancelled=false;
+function fmtSecs(s){ return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'); }
+function showRecBar(html){ const b=$('rec-bar'); b.innerHTML=html; b.classList.add('show'); $('composer').style.display='none'; }
+function hideRecBar(){ const b=$('rec-bar'); b.classList.remove('show'); b.innerHTML=''; $('composer').style.display=''; }
+$('mic').onclick = async () => {
+  if(!current){ toast('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
+  if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
+    toast('Este navegador não grava áudio. Tente no Chrome atualizado.'); return;
+  }
+  try{ recStream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch{ toast('Microfone bloqueado. Permita o microfone no cadeado da barra de endereço e tente de novo.', 8000); return; }
+  /* formato que a Meta aceita direto quando o navegador sabe; no Chrome sai
+     WebM e o servidor converte pra OGG antes de enviar */
+  const mime = ['audio/ogg;codecs=opus','audio/mp4','audio/webm;codecs=opus','audio/webm']
+    .find(m => MediaRecorder.isTypeSupported(m)) || '';
+  recorder = new MediaRecorder(recStream, mime ? {mimeType:mime} : undefined);
+  recChunks = []; recCancelled = false;
+  recorder.ondataavailable = e => { if(e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => {
+    clearInterval(recTimer);
+    recStream?.getTracks().forEach(t=>t.stop());
+    if(recCancelled){ hideRecBar(); toast('Áudio descartado.'); return; }
+    const type = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
+    const ext = type.includes('ogg') ? 'ogg' : type.includes('mp4') ? 'm4a' : 'webm';
+    const file = new File(recChunks, 'audio.'+ext, {type});
+    if(!file.size){ hideRecBar(); toast('Não gravei nada. Tente de novo.'); return; }
+    const url = URL.createObjectURL(file);
+    showRecBar(`<audio controls src="${url}"></audio>
+      <button class="rec-btn" id="rec-cancel" type="button">🗑 Descartar</button>
+      <button class="rec-btn" id="rec-send" type="button">Enviar áudio ➤</button>`);
+    $('rec-cancel').onclick = () => { URL.revokeObjectURL(url); hideRecBar(); };
+    $('rec-send').onclick = async () => {
+      $('rec-send').disabled = true;
+      const ok = await sendFile(file, {voice:true, caption:''});
+      if(ok){ URL.revokeObjectURL(url); hideRecBar(); }
+      else $('rec-send').disabled = false;
+    };
+  };
+  recorder.start(250);
+  recStart = Date.now();
+  showRecBar(`<span id="rec-dot"></span><span id="rec-time">0:00</span>
+    <span>Gravando áudio…</span><span class="spacer"></span>
+    <button class="rec-btn" id="rec-cancel" type="button">🗑 Cancelar</button>
+    <button class="rec-btn" id="rec-stop" type="button">⏹ Parar e ouvir</button>`);
+  recTimer = setInterval(()=>{ const el=$('rec-time'); if(el) el.textContent=fmtSecs((Date.now()-recStart)/1000); }, 250);
+  $('rec-cancel').onclick = () => { recCancelled = true; recorder.stop(); };
+  $('rec-stop').onclick = () => recorder.stop();
+};
+
+autoGrow();
 load();
-setInterval(load, 10000);
-async function sendFile(file){ if(!current||!file) return; const q=new URLSearchParams({wa_id:current,author:$('author').value.trim(),caption:$('text').value.trim()});
- const r=await fetch('/api/media?'+q,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
- if(!r.ok){ alert('Não consegui enviar o arquivo.'); return; } $('text').value=''; load(); }
-$('attach').onclick=()=>$('file').click(); $('file').onchange=e=>sendFile(e.target.files[0]);
-let recorder,chunks=[]; $('mic').onclick=async()=>{ if(recorder&&recorder.state==='recording'){ recorder.stop(); $('mic').textContent='🎤'; return; }
- const stream=await navigator.mediaDevices.getUserMedia({audio:true}); recorder=new MediaRecorder(stream); chunks=[];
- recorder.ondataavailable=e=>chunks.push(e.data); recorder.onstop=()=>{ stream.getTracks().forEach(t=>t.stop()); sendFile(new File(chunks,'audio.webm',{type:recorder.mimeType||'audio/webm'})); };
- recorder.start(); $('mic').textContent='⏹'; };
+setInterval(load, 8000);
 </script>
 </body>
 </html>

@@ -344,9 +344,20 @@ app.post("/webhook", (req, res) => {
       }
 
       for (const status of value.statuses ?? []) {
-        console.log("[status] mensagem", status.id, "->", status.status, "| para:", status.recipient_id);
+        console.log("[status] mensagem", status.id, "->", status.status, "| para:", status.recipient_id,
+          status.errors ? "| erros: " + JSON.stringify(status.errors).slice(0, 300) : "");
         const m = db.messages.find(x => x.id === status.id);
-        if (m && m.status !== status.status) { m.status = status.status; updateMessage(m); }
+        if (!m) continue;
+        // status só avança (sent -> delivered -> read): webhook fora de ordem
+        // não pode rebaixar ✓✓ pra ✓ na lista/bolha. "failed" só vale se a
+        // mensagem ainda não foi entregue/lida.
+        const rank = { sent: 1, delivered: 2, read: 3 };
+        const cur = rank[m.status] || 0, next = rank[status.status] || 0;
+        if (next > cur || (status.status === "failed" && cur < 2)) {
+          m.status = status.status;
+          if (status.errors?.length) m.status_errors = status.errors;
+          updateMessage(m);
+        }
       }
     }
   }
@@ -469,11 +480,34 @@ app.get("/api/media/:id",async(req,res)=>{ if(!authed(req)) return res.status(40
 const MEDIA_TYPES = {
   "image/jpeg": ["image", "jpg"], "image/png": ["image", "png"],
   "audio/ogg": ["audio", "ogg"], "audio/opus": ["audio", "ogg"],
-  "audio/mpeg": ["audio", "mp3"], "audio/mp4": ["audio", "m4a"],
+  "audio/mpeg": ["audio", "mp3"], "audio/mp3": ["audio", "mp3"],
+  "audio/mp4": ["audio", "m4a"], "audio/x-m4a": ["audio", "m4a"], "audio/m4a": ["audio", "m4a"],
   "audio/aac": ["audio", "aac"], "audio/amr": ["audio", "amr"],
   "video/mp4": ["video", "mp4"], "video/3gpp": ["video", "3gp"],
   "application/pdf": ["document", "pdf"],
 };
+// O tipo declarado nem sempre é o conteúdo real (Chrome gravando MP4,
+// anexo vindo como application/octet-stream): a Meta fareja o arquivo e
+// recusa com 131053 se mimetype != conteúdo. Farejamos antes e corrigimos.
+export function sniffMime(buf, declared) {
+  if (!buf?.length) return declared;
+  const ascii = (a, b) => buf.subarray(a, b).toString("ascii");
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3)
+    return "audio/webm"; // EBML: gravação do navegador (só áudio aqui)
+  if (ascii(0, 4) === "OggS") return "audio/ogg";
+  if (ascii(4, 8) === "ftyp") {
+    if (declared === "video/mp4" || declared === "audio/mp4") return declared;
+    const head = buf.subarray(0, Math.min(buf.length, 65536)).toString("latin1");
+    return head.includes("vide") && !head.includes("soun") ? "video/mp4"
+      : head.includes("vide") ? "video/mp4" : "audio/mp4";
+  }
+  if (ascii(0, 3) === "ID3" || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return "audio/mpeg";
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (ascii(1, 4) === "PNG") return "image/png";
+  if (ascii(0, 4) === "%PDF") return "application/pdf";
+  if (ascii(0, 4) === "#!AM") return "audio/amr";
+  return declared;
+}
 function metaError(detail, fallback) {
   let code = null, msg = "";
   try { const e = JSON.parse(detail).error; code = e?.code; msg = e?.message || ""; } catch {}
@@ -489,6 +523,9 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
   if (!req.body?.length) return res.status(400).json({ error: "Arquivo vazio, tente de novo." });
   let mime = (req.get("content-type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
   let body = req.body;
+  const sniffed = sniffMime(body, mime);
+  if (sniffed !== mime) console.log("[mídia] tipo corrigido pelo conteúdo:", mime, "->", sniffed);
+  mime = sniffed;
   // Chrome grava WebM/Opus -> vira OGG/Opus, que a Meta aceita
   if (mime === "audio/webm" || mime === "video/webm") {
     try { body = webmOpusToOgg(body); mime = "audio/ogg"; }
@@ -508,6 +545,8 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
   }
   const [kind, ext] = known;
   if (mime === "audio/opus") mime = "audio/ogg";
+  if (mime === "audio/mp3") mime = "audio/mpeg";
+  if (mime === "audio/x-m4a" || mime === "audio/m4a") mime = "audio/mp4";
   const rawName = String(req.query.name || (kind === "audio" ? "audio" : "arquivo"))
     .replace(/[^\w.\- ]+/g, "").slice(0, 60) || "arquivo";
   const filename = rawName.toLowerCase().endsWith("." + ext) ? rawName : rawName.replace(/\.[^.]*$/, "") + "." + ext;
@@ -524,7 +563,9 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
   }
   const mediaId = (await up.json()).id;
   const mediaObj = { id: mediaId };
-  if (kind === "audio" && req.query.voice === "1") mediaObj.voice = true;
+  // voice:true SÓ em OGG/Opus; MP4/MP3 com voice volta 131053 da Meta.
+  // Sem OGG, entrega como áudio comum em vez de falhar.
+  if (kind === "audio" && req.query.voice === "1" && mime === "audio/ogg") mediaObj.voice = true;
   if (kind !== "audio" && caption) mediaObj.caption = caption;
   if (kind === "document") mediaObj.filename = filename;
   const payload = { messaging_product: "whatsapp", to: wa_id, type: kind, [kind]: mediaObj };

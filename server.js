@@ -23,7 +23,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { decideRock } from "./rock-auto.js";
 
+const GRAPH_BASE_URL=(process.env.GRAPH_BASE_URL||"https://graph.facebook.com").replace(/\/$/,"");
+const ROCK_AUTO_ENABLED=process.env.ROCK_AUTO_ENABLED!=="false";
+const ROCK_AUTO_DELAY_MS=Number(process.env.ROCK_AUTO_DELAY_MS||3500);
 const {
   VERIFY_TOKEN,
   WHATSAPP_TOKEN,
@@ -52,10 +56,27 @@ if(process.env.DATABASE_URL){ const {default:pg}=await import("pg"); pool=new pg
  const rc=await pool.query("SELECT data FROM inbox_contacts"); db.contacts=rc.rows.map(x=>x.data);
  console.log("[inbox] Postgres ligado,",db.messages.length,"mensagens,",db.contacts.length,"contatos"); }
 db.contacts ??= [];
-function storeMessage(m){ if(!db.messages.some(x=>x.id===m.id)){ db.messages.push(m); save(); if(pool) pool.query("INSERT INTO inbox_messages(id,data,ts) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",[m.id,JSON.stringify(m),m.ts]).catch(e=>console.error("[inbox] pg",e.message)); } }
+db.internal_media ??= {};
+const INTERNAL_ID="equipe"; // conversa interna fixada Diego+Gustavo+Rock; NUNCA vai para cliente/Meta
+async function storeInternalMedia(id,mime,filename,buffer){
+  if(pool){ await pool.query("CREATE TABLE IF NOT EXISTS inbox_internal_media(id TEXT PRIMARY KEY,mime TEXT NOT NULL,filename TEXT,data BYTEA NOT NULL)");
+    await pool.query("INSERT INTO inbox_internal_media(id,mime,filename,data) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET mime=EXCLUDED.mime,filename=EXCLUDED.filename,data=EXCLUDED.data",[id,mime,filename,buffer]); }
+  else { db.internal_media[id]={mime,filename,base64:buffer.toString("base64")}; save(); }
+}
+async function getInternalMedia(id){
+  if(pool){ await pool.query("CREATE TABLE IF NOT EXISTS inbox_internal_media(id TEXT PRIMARY KEY,mime TEXT NOT NULL,filename TEXT,data BYTEA NOT NULL)");
+    const r=await pool.query("SELECT mime,filename,data FROM inbox_internal_media WHERE id=$1",[id]);
+    return r.rows[0]?{mime:r.rows[0].mime,filename:r.rows[0].filename,buffer:r.rows[0].data}:null; }
+  const m=db.internal_media[id]; return m?{mime:m.mime,filename:m.filename,buffer:Buffer.from(m.base64,"base64")}:null;
+}
+function storeMessage(m){ if(db.messages.some(x=>x.id===m.id)) return false; db.messages.push(m); save(); if(pool) pool.query("INSERT INTO inbox_messages(id,data,ts) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",[m.id,JSON.stringify(m),m.ts]).catch(e=>console.error("[inbox] pg",e.message)); return true; }
 function updateMessage(m){ save(); if(pool) pool.query("UPDATE inbox_messages SET data=$2 WHERE id=$1",[m.id,JSON.stringify(m)]).catch(e=>console.error("[inbox] pg update",e.message)); }
 function storeContact(c){ const i=db.contacts.findIndex(x=>x.wa_id===c.wa_id); if(i>=0) db.contacts[i]={...db.contacts[i],...c}; else db.contacts.push(c); save();
  if(pool) pool.query("INSERT INTO inbox_contacts(wa_id,data) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET data=EXCLUDED.data",[c.wa_id,JSON.stringify(db.contacts.find(x=>x.wa_id===c.wa_id))]).catch(e=>console.error("[inbox] pg contato",e.message)); }
+if(!db.messages.some(m=>m.wa_id===INTERNAL_ID))
+  storeMessage({id:"internal-welcome",wa_id:INTERNAL_ID,name:"Equipe",direction:"internal",type:"text",
+    text:"Conversa interna da equipe (Diego, Gustavo e Rock). Mensagens e fotos daqui NÃO vão para o cliente. Se um cliente pedir uma foto específica, o Rock avisa aqui, o Gustavo joga a foto aqui e o Rock manda para o cliente.",
+    ts:Date.now(),status:"internal",author:"Rock"});
 function normalizePhone(raw){ let d=String(raw||"").replace(/\D/g,""); if(d.startsWith("0")) d=d.slice(1);
  if(d.length===10||d.length===11) d="55"+d; return /^55\d{10,11}$/.test(d)?d:null; }
 
@@ -66,7 +87,7 @@ function normalizePhone(raw){ let d=String(raw||"").replace(/\D/g,""); if(d.star
 const TRANSCRIBE_API_KEY=process.env.TRANSCRIBE_API_KEY||"";
 const TRANSCRIBE_BASE_URL=(process.env.TRANSCRIBE_BASE_URL||"https://api.groq.com/openai/v1").replace(/\/$/,"");
 const TRANSCRIBE_MODEL=process.env.TRANSCRIBE_MODEL||"whisper-large-v3-turbo";
-async function fetchMedia(mediaId){ const meta=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}});
+async function fetchMedia(mediaId){ const meta=await fetch(`${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${mediaId}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}});
  if(!meta.ok) throw new Error("media meta "+meta.status); const j=await meta.json();
  const file=await fetch(j.url,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}});
  if(!file.ok) throw new Error("media file "+file.status);
@@ -333,14 +354,12 @@ app.post("/webhook", (req, res) => {
 
       for (const message of value.messages ?? []) {
         console.log("[mensagem] de:", message.from, "| tipo:", message.type, "| id:", message.id);
-        // Aqui entra a lógica da Muse: qualificar, responder, etc.
-        // Exemplo: se for texto, o corpo está em message.text?.body
-        // NÃO responder automaticamente aqui até o teste ser aprovado pelo Diego.
         const contact=(value.contacts||[]).find(c=>c.wa_id===message.from);
-        const stored={id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||message.image?.caption||message.document?.caption||`[${message.type}]`,media_id:message[message.type]?.id||"",mime:message[message.type]?.mime_type||"", ts:Number(message.timestamp)*1000||Date.now(), status:"received"};
-        storeMessage(stored);
-        if(message.type==="audio") transcribeMessage(stored);
-        handleIncomingMessage({ from: message.from, message, metadata: value.metadata });
+        const stored={id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||message.image?.caption||message.video?.caption||message.document?.caption||`[${message.type}]`,media_id:message[message.type]?.id||"",mime:message[message.type]?.mime_type||"", ts:Number(message.timestamp)*1000||Date.now(), status:"received"};
+        if(contact?.profile?.name) storeContact({wa_id:message.from,name:contact.profile.name});
+        // Rock automático: só mensagem nova (retry da Meta não duplica resposta).
+        // Áudio NÃO é transcrito: o Rock pede por escrito, como Diego decidiu.
+        if(storeMessage(stored)) scheduleRockAuto(message.from);
       }
 
       for (const status of value.statuses ?? []) {
@@ -363,21 +382,15 @@ app.post("/webhook", (req, res) => {
   }
 });
 
-// Ponto de integração com a lógica de atendimento (Rock / SDR).
-// Hoje só registra; a resposta automática é ligada depois do teste aprovado.
-function handleIncomingMessage({ from, message }) {
-  const text = message.type === "text" ? message.text?.body : `[${message.type}]`;
-  console.log(`[atendimento] ${from}: ${text}`);
-}
 
 // ---------------------------------------------------------------------------
 // Enviar mensagem de texto — Graph API
-// POST https://graph.facebook.com/v22.0/2275498019214888/messages
+// POST ${GRAPH_BASE_URL}/v22.0/2275498019214888/messages
 // Dentro da janela de 24h após a mensagem do cliente: texto livre.
 // Fora da janela: só template aprovado (usar sendTemplate, abaixo).
 // ---------------------------------------------------------------------------
 export async function sendText(to, text) {
-  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`;
+  const url = `${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`;
   const res = await fetch(url, {
     method: "POST",
     headers: {
@@ -404,7 +417,7 @@ export async function sendText(to, text) {
 
 // Enviar template aprovado (para iniciar conversa fora da janela de 24h).
 export async function sendTemplate(to, templateName, languageCode = "pt_BR", components = []) {
-  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`;
+  const url = `${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`;
   const res = await fetch(url, {
     method: "POST",
     headers: {
@@ -425,8 +438,134 @@ export async function sendTemplate(to, templateName, languageCode = "pt_BR", com
   return res.json();
 }
 
+// ---------------------------------------------------------------------------
+// Rock automático — SDR por regras no webhook (sem custo, sem chave nova).
+// Cliente chamou -> espera a rajada acabar -> decideRock() -> envia pela API
+// como Rock e guarda na caixa. Humano/foto/representante/Pix/negociação:
+// NÃO responde sozinho; pausa o automático na conversa e avisa na Equipe
+// (Diego/Gustavo/Rock). Diego ou Gustavo respondendo na mão pausa o Rock
+// naquela conversa por 12h, pra nunca falar por cima deles.
+// ---------------------------------------------------------------------------
+const rockTimers = new Map();
+const REASON_LABEL = {
+  humano: "pediu atendimento humano", foto: "mandou foto (olhar antes de responder)",
+  midia: "mandou mídia para olhar", representante: "parece representante/fornecedor",
+  pagamento_negociacao: "Pix/pagamento/negociação", manutencao: "manutenção sem resposta pronta",
+  seguranca: "mensagem de segurança/código (não ler nem repetir)",
+  pos_qualificacao: "já qualificou e voltou a perguntar", lead_qualificado: "lead qualificado pelo Rock — conferir estoque/modelos",
+  visita_confirmada: "confirmou que vem à loja", ligacao: "pediu ligação",
+  envio_falhou: "resposta do Rock falhou no envio", caso_diego: "nova mensagem em caso já com o Diego",
+};
+function contactOf(wa_id) {
+  let c = db.contacts.find((x) => x.wa_id === wa_id);
+  if (!c) { c = { wa_id, name: "", created_ts: Date.now() }; db.contacts.push(c); }
+  return c;
+}
+function alertEquipe(wa_id, reason, excerpt, sensitive) {
+  const c = contactOf(wa_id);
+  const name = c.name || db.messages.find((m) => m.wa_id === wa_id && m.name)?.name || "Cliente";
+  const label = REASON_LABEL[reason] || reason;
+  const text = `${reason === "lead_qualificado" ? "📌" : "⚠️"} Rock automático: ${name} (final ${String(wa_id).slice(-4)}) — ${label}. Abrir a conversa dele na caixa.${excerpt && !sensitive ? `\n“${String(excerpt).slice(0, 180)}”` : ""}`;
+  storeMessage({ id: `alert-${reason}-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+    wa_id: INTERNAL_ID, name: "Equipe", direction: "internal", type: "text", text,
+    ts: Date.now(), status: "internal", author: "Rock" });
+  // Aviso externo opcional (sem custo): se um dia Diego configurar uma URL,
+  // o aviso também sai da caixa. Sem URL configurada, nada é enviado.
+  if (process.env.ROCK_ALERT_WEBHOOK_URL) {
+    fetch(process.env.ROCK_ALERT_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason, name, wa_id, text }) }).catch((e) => console.error("[rock] alerta externo", e.message));
+  }
+  console.log("[rock] aviso Equipe:", reason, wa_id);
+}
+async function markReadTyping(messageId) {
+  try {
+    await fetch(`${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: messageId,
+        typing_indicator: { type: "text" } }),
+    });
+  } catch (e) { console.error("[rock] lido/digitando", e.message); }
+}
+function noteManual(wa_id, author) {
+  // Diego/Gustavo assumiu na mão: Rock automático pausa 12h nesta conversa.
+  if (["Diego", "Gustavo"].includes(author))
+    storeContact({ wa_id, human_until: Date.now() + 12 * 60 * 60 * 1000, needs_diego: false, needs_reason: "" });
+}
+function scheduleRockAuto(wa_id) {
+  if (!ROCK_AUTO_ENABLED || wa_id === INTERNAL_ID) return;
+  clearTimeout(rockTimers.get(wa_id));
+  rockTimers.set(wa_id, setTimeout(() => {
+    rockTimers.delete(wa_id);
+    processRockAuto(wa_id).catch((e) => console.error("[rock]", wa_id, e.message));
+  }, ROCK_AUTO_DELAY_MS));
+}
+async function processRockAuto(wa_id) {
+  const now = new Date();
+  const c = contactOf(wa_id);
+  const state = c.rock_state || {};
+  const msgs = db.messages.filter((m) => m.wa_id === wa_id).sort((a, b) => a.ts - b.ts);
+  // Conversa antiga (antes do Rock automático): só processa o que chegou
+  // depois da última resposta da loja, nunca o histórico já respondido.
+  const lastOutTs = msgs.filter((m) => m.direction === "out").at(-1)?.ts || 0;
+  const cutoff = Math.max(state.last_processed_ts || 0, state.last_processed_ts ? 0 : lastOutTs);
+  const burst = msgs.filter((m) => m.direction === "in" && m.ts > cutoff);
+  if (!burst.length) return;
+  const last = burst.at(-1);
+  const finish = (newState, needs, reason) => {
+    newState.last_processed_ts = last.ts;
+    storeContact({ wa_id, rock_state: newState, needs_diego: !!needs, needs_reason: needs ? reason : "" });
+  };
+  // Caso já com o Diego (humano/foto/representante...) ou Diego/Gustavo
+  // atendendo na mão: Rock não responde por cima, só avisa se for novo.
+  const manualOut = msgs.filter((m) => m.direction === "out" && ["Diego", "Gustavo"].includes(m.author)).at(-1);
+  const humanActive = (c.human_until || 0) > now.getTime()
+    || (manualOut && now.getTime() - manualOut.ts < 12 * 60 * 60 * 1000);
+  if ((state.paused_until || 0) > now.getTime() || humanActive) {
+    if (now.getTime() - (state.last_alert_at || 0) > 30 * 60 * 1000) {
+      alertEquipe(wa_id, "caso_diego", last.type === "text" ? last.text : `[${last.type}]`);
+      state.last_alert_at = now.getTime();
+    }
+    finish(state, true, state.escalated_reason || "caso_diego");
+    return;
+  }
+  const prior = msgs.filter((m) => m.ts < burst[0].ts);
+  const isFirst = prior.length === 0;
+  const returning = !isFirst && burst[0].ts - prior.at(-1).ts > 7 * 24 * 60 * 60 * 1000;
+  if (returning) { state.answers = {}; state.stage = undefined; state.completed_at = undefined; state.welcomed = false; }
+  await markReadTyping(last.id);
+  const decision = decideRock({ messages: burst, state, now, isFirst, returning });
+  const newState = decision.state || state;
+  if (decision.action === "escalate") {
+    newState.paused_until = now.getTime() + 12 * 60 * 60 * 1000;
+    newState.last_alert_at = now.getTime();
+    alertEquipe(wa_id, decision.reason, last.type === "text" ? last.text : `[${last.type}]`, decision.sensitive);
+    finish(newState, true, decision.reason);
+    return;
+  }
+  if (decision.action !== "reply" || !decision.texts?.length) { finish(newState, false, ""); return; }
+  for (const text of decision.texts) {
+    const data = await sendText(wa_id, text);
+    const ok = data && !data.error;
+    storeMessage({ id: data?.messages?.[0]?.id || ("rock-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex")),
+      wa_id, name: "", direction: "out", type: "text", text, ts: Date.now(),
+      status: ok ? "sent" : "failed", author: "Rock", auto: true });
+    if (!ok) {
+      newState.paused_until = now.getTime() + 12 * 60 * 60 * 1000;
+      alertEquipe(wa_id, "envio_falhou", text);
+      finish(newState, true, "envio_falhou");
+      return;
+    }
+  }
+  if (decision.alert) {
+    newState.last_alert_at = now.getTime();
+    alertEquipe(wa_id, decision.reason, last.type === "text" ? last.text : `[${last.type}]`);
+    finish(newState, decision.reason === "lead_qualificado", decision.reason);
+  } else finish(newState, false, "");
+  console.log("[rock] respondeu", wa_id, decision.reason || decision.state?.stage || "");
+}
+
 // Saúde do servidor (para conferir que está no ar antes de cadastrar na Meta)
-app.get("/health", (_req, res) => res.json({ ok: true, phone_number_id: PHONE_NUMBER_ID }));
+app.get("/health", (_req, res) => res.json({ ok: true, phone_number_id: PHONE_NUMBER_ID, rock_auto: ROCK_AUTO_ENABLED }));
 
 
 // --- Login simples (senha única da loja em INBOX_PASSWORD, cookie assinado) ---
@@ -442,12 +581,10 @@ app.post("/api/login",(req,res)=>{
 });
 app.get("/api/conversations",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
-  // áudios antigos sem transcrição: tenta de novo quando a caixa abre (se houver chave)
-  if(TRANSCRIBE_API_KEY) for(const m of db.messages) if(m.direction==="in"&&m.type==="audio"&&!m.transcript&&m.transcript_status!=="transcrevendo") transcribeMessage(m);
-  const by={};
-  for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0};
+  const by={[INTERNAL_ID]:{wa_id:INTERNAL_ID,name:"📌 Equipe",internal:true,pinned:true,messages:[],created_ts:0}};
+  for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0,needs_diego:!!c.needs_diego,needs_reason:c.needs_reason||""};
   for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name&&!by[m.wa_id].name) by[m.wa_id].name=m.name; }
-  const list=Object.values(by).map(c=>({...c,last:c.messages.at(-1)||null})).sort((a,b)=>(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
+  const list=Object.values(by).map(c=>({...c,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
   res.json(list);
 });
 app.post("/api/conversations",(req,res)=>{
@@ -462,6 +599,9 @@ app.post("/api/reply",async(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
   const {wa_id,text,author}=req.body||{};
   if(!wa_id||!text) return res.status(400).json({error:"wa_id e text obrigatórios"});
+  if(wa_id===INTERNAL_ID){ // interno: só guarda na caixa, sem Meta/cliente
+    const m={id:"internal-"+Date.now()+"-"+crypto.randomBytes(4).toString("hex"),wa_id:INTERNAL_ID,name:"Equipe",direction:"internal",type:"text",text:String(text).slice(0,4000),ts:Date.now(),status:"internal",author:["Rock","Diego","Gustavo"].includes(author)?author:"Rock"};
+    storeMessage(m); return res.json(m); }
   const data=await sendText(wa_id,text);
   if(!data||data.error){ const code=data?.error?.code;
     const foraJanela=[131047,131051,470].includes(code);
@@ -469,10 +609,14 @@ app.post("/api/reply",async(req,res)=>{
       ?"Fora da janela de 24h: a Meta só deixa iniciar conversa com template aprovado (e forma de pagamento ativa). Peça pro cliente chamar a loja primeiro ou aprove um template."
       :"A Meta recusou o envio"+(data?.error?.message?": "+data.error.message:"")+(code?` (código ${code})`:""),code}); }
   const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:"text",text,ts:Date.now(),status:"sent",author:author||"loja"};
-  storeMessage(m); res.json(m);
+  storeMessage(m); noteManual(wa_id,author); res.json(m);
 });
 app.get("/api/media/:id",async(req,res)=>{ if(!authed(req)) return res.status(401).end();
- const meta=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${req.params.id}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!meta.ok) return res.status(502).end();
+ if(req.params.id.startsWith("internal-")){ const m=await getInternalMedia(req.params.id); if(!m) return res.status(404).end();
+   res.setHeader("Content-Type",m.mime||"application/octet-stream");
+   if(req.query.download) res.setHeader("Content-Disposition",`attachment; filename="${(m.filename||"equipe").replace(/"/g,"")}"`);
+   return res.send(m.buffer); }
+ const meta=await fetch(`${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${req.params.id}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!meta.ok) return res.status(502).end();
  const j=await meta.json(); const file=await fetch(j.url,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!file.ok) return res.status(502).end();
  res.setHeader("Content-Type",j.mime_type||"application/octet-stream");
  if(req.query.download){ const ext=(j.mime_type||"").split("/")[1]?.split(";")[0]||"bin"; res.setHeader("Content-Disposition",`attachment; filename="whatsapp-${req.params.id}.${ext}"`); }
@@ -518,7 +662,8 @@ function metaError(detail, fallback) {
 app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, res) => {
   if (!authed(req)) return res.status(401).json({ error: "login" });
   const author = req.query.author, caption = req.query.caption || "";
-  const wa_id = normalizePhone(req.query.wa_id);
+  const internal = req.query.wa_id === INTERNAL_ID;
+  const wa_id = internal ? INTERNAL_ID : normalizePhone(req.query.wa_id);
   if (!wa_id) return res.status(400).json({ error: "Escolha uma conversa primeiro." });
   if (!req.body?.length) return res.status(400).json({ error: "Arquivo vazio, tente de novo." });
   let mime = (req.get("content-type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
@@ -533,6 +678,17 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
       console.error("[mídia] conversão webm falhou", e.message);
       return res.status(415).json({ error: "Não consegui converter esse áudio. Tente gravar de novo." });
     }
+  }
+  if (internal) { // foto/arquivo da equipe: guarda na caixa, sem upload Meta/cliente
+    const kind = mime.startsWith("image/") ? "image" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "document";
+    const filename = String(req.query.name || "arquivo").replace(/[^\w.\- ]+/g, "").slice(0, 80) || "arquivo";
+    const mediaId = "internal-" + Date.now() + "-" + crypto.randomBytes(4).toString("hex");
+    await storeInternalMedia(mediaId, mime, filename, body);
+    const label = { audio: "🎤 Áudio", image: "📷 Foto", video: "🎬 Vídeo", document: "📄 " + filename }[kind];
+    const m = { id: mediaId + "-msg", wa_id: INTERNAL_ID, name: "Equipe", direction: "internal",
+                type: kind, text: caption || label, media_id: mediaId, mime, ts: Date.now(),
+                status: "internal", author: ["Rock","Diego","Gustavo"].includes(author) ? author : "Rock" };
+    storeMessage(m); return res.json(m);
   }
   const known = MEDIA_TYPES[mime];
   if (!known) {
@@ -554,7 +710,7 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
   form.append("messaging_product", "whatsapp");
   form.append("type", mime);
   form.append("file", new Blob([body], { type: mime }), filename);
-  const up = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/media`,
+  const up = await fetch(`${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/media`,
     { method: "POST", headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` }, body: form });
   if (!up.ok) {
     const detail = await up.text();
@@ -569,7 +725,7 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
   if (kind !== "audio" && caption) mediaObj.caption = caption;
   if (kind === "document") mediaObj.filename = filename;
   const payload = { messaging_product: "whatsapp", to: wa_id, type: kind, [kind]: mediaObj };
-  const sent = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
+  const sent = await fetch(`${GRAPH_BASE_URL}/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
     { method: "POST", headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   if (!sent.ok) {
     const detail = await sent.text();
@@ -581,12 +737,25 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
   const m = { id: data.messages?.[0]?.id || ("local-" + Date.now()), wa_id, name: "", direction: "out",
               type: kind, text: caption || label, media_id: mediaId, mime, ts: Date.now(),
               status: "sent", author: author || "loja" };
-  storeMessage(m); res.json(m);
+  storeMessage(m); noteManual(wa_id, author); res.json(m);
 });
 app.get("/",(_req,res)=>res.sendFile(path.join(process.cwd(),"public","index.html")));
 app.use(express.static(path.join(process.cwd(),"public")));
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+// Ao subir (deploy/restart), retoma cliente que chamou nas últimas 12h e
+// ainda não teve resposta da loja — sem responder conversa antiga encerrada.
+if (ROCK_AUTO_ENABLED) {
+  const byWa = {};
+  for (const m of db.messages) (byWa[m.wa_id] ??= []).push(m);
+  for (const [wa_id, list] of Object.entries(byWa)) {
+    if (wa_id === INTERNAL_ID) continue;
+    const lastIn = list.filter((m) => m.direction === "in").at(-1);
+    const lastOut = list.filter((m) => m.direction === "out").at(-1);
+    if (lastIn && (!lastOut || lastIn.ts > lastOut.ts) && Date.now() - lastIn.ts < 12 * 60 * 60 * 1000)
+      scheduleRockAuto(wa_id);
+  }
+}
 app.listen(Number(PORT), () => {
   console.log(`[webhook] ouvindo na porta ${PORT} — GET /webhook e POST /webhook prontos`);
   console.log(`[webhook] phone_number_id=${PHONE_NUMBER_ID} graph=${GRAPH_API_VERSION}`);

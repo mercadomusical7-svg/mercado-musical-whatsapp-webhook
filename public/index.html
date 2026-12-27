@@ -247,9 +247,9 @@ function openC(i, keep){
     const time = new Date(m.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
     const author = m.direction==='out' && m.author ? `<span class="author">${esc(m.author)}</span>` : '';
     const ticks = m.direction==='out' ? ' ✓✓' : '';
-    let media=''; if(m.media_id&&m.type==='image') media=`<img src="/api/media/${m.media_id}" style="max-width:100%;border-radius:8px;display:block;margin-bottom:4px">`;
-    if(m.media_id&&m.type==='audio') media=`<audio controls src="/api/media/${m.media_id}" style="max-width:100%"></audio>`;
-    if(m.media_id&&m.type==='document') media=`<a href="/api/media/${m.media_id}" target="_blank">Abrir arquivo</a><br>`;
+    let media=''; if(m.media_id&&m.type==='image') media=`<a href="/api/media/${m.media_id}" target="_blank"><img src="/api/media/${m.media_id}" style="max-width:100%;border-radius:8px;display:block;margin-bottom:4px"></a><a href="/api/media/${m.media_id}?download=1" download style="display:inline-block;background:#008069;color:#fff;text-decoration:none;padding:7px 12px;border-radius:16px;font-size:13px;font-weight:700;margin:2px 0 5px">⬇ Baixar foto</a><br>`;
+    if(m.media_id&&m.type==='audio') media=`<audio controls src="/api/media/${m.media_id}" style="max-width:100%"></audio><br><a href="/api/media/${m.media_id}?download=1" download style="font-size:13px;color:#008069;font-weight:700">⬇ Baixar áudio</a><br>`;
+    if(m.media_id&&m.type==='document') media=`<a href="/api/media/${m.media_id}" target="_blank">Abrir arquivo</a> · <a href="/api/media/${m.media_id}?download=1" download>Baixar</a><br>`;
     html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${author}${media}${esc(m.text)}<span class="meta">${time}${ticks}</span></div>`;
   }
   const box = $('msgs');

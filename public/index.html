@@ -15,6 +15,17 @@ button,input{font:inherit}
 #side-head b{font-size:17px;display:block;line-height:1.15}#side-head small{opacity:.9}
 #search{padding:8px 12px;background:#fff;border-bottom:1px solid #f0f2f5}
 #search input{width:100%;border:0;background:#f0f2f5;border-radius:9px;padding:10px 14px;outline:none}
+#new-conv{margin:0 12px 10px;border:0;border-radius:20px;padding:11px;background:#00a884;color:#fff;font-weight:700;font-size:15px;cursor:pointer}
+#new-modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;padding:16px;z-index:30}
+#new-modal.show{display:flex}
+#new-modal form{background:#fff;border-radius:12px;padding:24px;width:100%;max-width:360px}
+#new-modal h2{margin:0 0 14px;font-size:19px}
+#new-modal input{width:100%;border:1px solid #d1d7db;border-radius:9px;padding:12px 14px;font-size:16px;outline:none;margin-bottom:10px}
+#new-modal .row{display:flex;gap:10px}#new-modal button{flex:1;border:0;border-radius:22px;padding:12px;font-weight:700;cursor:pointer}
+#new-save{background:#00a884;color:#fff}#new-cancel{background:#f0f2f5}
+#new-error{color:#c62828;font-size:14px;min-height:18px;margin:0 0 8px}
+.transcript{display:block;background:#f0f2f5;border-radius:7px;padding:7px 9px;margin:4px 0;font-size:14px}
+.transcript b{color:#008069}
 #list{overflow:auto;flex:1}
 .conv{display:flex;gap:12px;padding:12px 14px;cursor:pointer;border-bottom:1px solid #f0f2f5;align-items:center}
 .conv:hover{background:#f5f6f6}.conv.active{background:#f0f2f5}
@@ -82,6 +93,7 @@ button,input{font:inherit}
       <div><b>Mercado Musical</b><small>Conversas do WhatsApp da loja</small></div>
     </div>
     <div id="search"><input id="q" type="search" placeholder="🔎  Procurar conversa" aria-label="Procurar conversa"></div>
+    <button id="new-conv" type="button">➕ Nova conversa</button>
     <section id="list"><div class="empty">Carregando conversas…</div></section>
   </aside>
 
@@ -104,6 +116,16 @@ button,input{font:inherit}
       <button id="send" type="submit" aria-label="Enviar mensagem" title="Enviar">➤</button>
     </form>
   </section>
+</div>
+
+<div id="new-modal" role="dialog" aria-modal="true">
+  <form id="new-form">
+    <h2>Nova conversa</h2>
+    <input id="new-name" placeholder="Nome do cliente" autocomplete="off">
+    <input id="new-phone" placeholder="Telefone com DDD — ex.: 41 99999-9999" inputmode="tel" autocomplete="off" required>
+    <p id="new-error" aria-live="polite"></p>
+    <div class="row"><button id="new-cancel" type="button">Cancelar</button><button id="new-save" type="submit">Abrir conversa</button></div>
+  </form>
 </div>
 
 <div id="login" role="dialog" aria-modal="true" aria-labelledby="login-title">
@@ -200,7 +222,7 @@ function renderList(){
     const i = convs.indexOf(c);
     const unread = c.wa_id === current ? 0 : unreadCount(c);
     const last = c.last || {};
-    const prev = (last.direction==='out' ? '✓✓ ' : '') + (last.text || '');
+    const prev = last ? (last.direction==='out' ? '✓✓ ' : '') + (last.transcript ? '🎤 '+last.transcript : last.text || '') : 'Nova conversa — toque para chamar';
     return `<div class="conv ${c.wa_id===current?'active':''}" onclick="openC(${i})">
       <div class="avatar" style="background:${colorFor(c.wa_id)}">${esc(initials(c.name,c.wa_id))}</div>
       <div class="mid">
@@ -248,6 +270,7 @@ function openC(i, keep){
     const author = m.direction==='out' && m.author ? `<span class="author">${esc(m.author)}</span>` : '';
     const ticks = m.direction==='out' ? ' ✓✓' : '';
     let media=''; if(m.media_id&&m.type==='image') media=`<a href="/api/media/${m.media_id}" target="_blank"><img src="/api/media/${m.media_id}" style="max-width:100%;border-radius:8px;display:block;margin-bottom:4px"></a><a href="/api/media/${m.media_id}?download=1" download style="display:inline-block;background:#008069;color:#fff;text-decoration:none;padding:7px 12px;border-radius:16px;font-size:13px;font-weight:700;margin:2px 0 5px">⬇ Baixar foto</a><br>`;
+    if(m.type==='audio') media=(m.transcript?`<span class="transcript"><b>🎤 Transcrição:</b> ${esc(m.transcript)}</span>`:m.transcript_status==='transcrevendo'?'<span class="transcript">🎤 Transcrevendo áudio…</span>':'')+media;
     if(m.media_id&&m.type==='audio') media=`<audio controls src="/api/media/${m.media_id}" style="max-width:100%"></audio><br><a href="/api/media/${m.media_id}?download=1" download style="font-size:13px;color:#008069;font-weight:700">⬇ Baixar áudio</a><br>`;
     if(m.media_id&&m.type==='document') media=`<a href="/api/media/${m.media_id}" target="_blank">Abrir arquivo</a> · <a href="/api/media/${m.media_id}?download=1" download>Baixar</a><br>`;
     html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${author}${media}${esc(m.text)}<span class="meta">${time}${ticks}</span></div>`;
@@ -288,6 +311,15 @@ $('composer').onsubmit = async e => {
   }catch{
     alert('Sem conexão com o servidor. A mensagem não foi enviada.');
   }finally{ button.disabled=false; }
+};
+
+$('new-conv').onclick=()=>{ $('new-error').textContent=''; $('new-modal').classList.add('show'); $('new-name').focus(); };
+$('new-cancel').onclick=()=>$('new-modal').classList.remove('show');
+$('new-form').onsubmit=async e=>{ e.preventDefault();
+  const r=await fetch('/api/conversations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('new-name').value,phone:$('new-phone').value})});
+  if(!r.ok){ let msg='Não consegui criar.'; try{ msg=(await r.json()).error||msg; }catch{} $('new-error').textContent=msg; return; }
+  const c=await r.json(); $('new-modal').classList.remove('show'); $('new-name').value=''; $('new-phone').value='';
+  await load(); const i=convs.findIndex(x=>x.wa_id===c.wa_id); if(i>=0) openC(i);
 };
 
 load();

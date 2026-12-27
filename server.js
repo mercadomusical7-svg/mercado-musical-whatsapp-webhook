@@ -22,6 +22,7 @@ import express from "express";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const {
   VERIFY_TOKEN,
@@ -84,6 +85,185 @@ async function transcribeMessage(m){
   const j=await r.json(); m.transcript=(j.text||"").trim(); m.transcript_status=m.transcript?"ok":"vazia";
  }catch(e){ console.error("[transcrição]",m.id,e.message); m.transcript_status="erro"; }
  updateMessage(m);
+}
+
+
+// --- Áudio gravado no navegador -> formato aceito pela Meta ---
+// O Chrome grava em WebM/Opus, que a Cloud API do WhatsApp RECUSA
+// (aceita OGG/Opus, MP3, MP4/AAC, AMR). WebM e OGG carregam os mesmos
+// pacotes Opus, então convertemos só o "envelope" (remux), sem
+// re-codificar, sem ffmpeg e sem custo. Safari grava MP4 e Firefox OGG,
+// que já são aceitos e passam direto.
+function readVint(buf, pos, keepMarker) {
+  if (pos >= buf.length) throw new Error("webm truncado");
+  const first = buf[pos];
+  let len = 1, mask = 0x80;
+  while (len <= 8 && !(first & mask)) { len++; mask >>= 1; }
+  if (len > 8 || pos + len > buf.length) throw new Error("webm inválido");
+  let value = keepMarker ? first : (first & (mask - 1));
+  for (let i = 1; i < len; i++) value = value * 256 + buf[pos + i];
+  return { value, len };
+}
+function readElement(buf, pos, end) {
+  const id = readVint(buf, pos, true);
+  const size = readVint(buf, pos + id.len, false);
+  const dataStart = pos + id.len + size.len;
+  const unknown = size.value === Math.pow(2, 7 * size.len) - 1;
+  const dataEnd = unknown ? end : Math.min(end, dataStart + size.value);
+  return { id: id.value, start: dataStart, end: dataEnd, next: dataEnd };
+}
+function readUint(buf, start, end) {
+  let v = 0; for (let i = start; i < end; i++) v = v * 256 + buf[i]; return v;
+}
+function opusDurationSamples(packet) {
+  if (!packet.length) return 960;
+  const toc = packet[0], config = toc >> 3, code = toc & 3;
+  const frameMs = [10,20,40,60,10,20,40,60,10,20,40,60,10,20,10,20,
+                   2.5,5,10,20,2.5,5,10,20,2.5,5,10,20,2.5,5,10,20][config] || 20;
+  let frames = 1;
+  if (code === 1 || code === 2) frames = 2;
+  else if (code === 3 && packet.length > 1) frames = packet[1] & 0x3f;
+  return Math.round(frameMs * 48) * Math.max(1, frames);
+}
+const OGG_CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let r = i << 24;
+    for (let j = 0; j < 8; j++) r = (r & 0x80000000) ? ((r << 1) ^ 0x04c11db7) : (r << 1);
+    t[i] = r >>> 0;
+  }
+  return t;
+})();
+function oggPage(packets, granule, serial, seq, headerType) {
+  const segments = [];
+  for (const pkt of packets) {
+    let n = pkt.length;
+    while (n >= 255) { segments.push(255); n -= 255; }
+    segments.push(n);
+  }
+  const bodyLen = packets.reduce((a, p) => a + p.length, 0);
+  const page = Buffer.alloc(27 + segments.length + bodyLen);
+  page.write("OggS", 0, "ascii");
+  page[5] = headerType;
+  page.writeBigInt64LE(BigInt(granule), 6);
+  page.writeUInt32LE(serial, 14);
+  page.writeUInt32LE(seq, 18);
+  page[26] = segments.length;
+  segments.forEach((v, i) => page[27 + i] = v);
+  let off = 27 + segments.length;
+  for (const pkt of packets) { pkt.copy(page, off); off += pkt.length; }
+  let crc = 0;
+  for (let i = 0; i < page.length; i++)
+    crc = ((crc << 8) ^ OGG_CRC_TABLE[((crc >>> 24) ^ page[i]) & 0xff]) >>> 0;
+  page.writeUInt32LE(crc, 22);
+  return page;
+}
+export function webmOpusToOgg(buf) {
+  let codecPrivate = null, channels = 1, timestampScale = 1000000;
+  const packets = []; // {data, timeMs}
+  function parseBlock(start, end, clusterTs) {
+    const track = readVint(buf, start, false);
+    let pos = start + track.len;
+    const timecode = buf.readInt16BE(pos); pos += 2;
+    const flags = buf[pos]; pos += 1;
+    const lacing = (flags >> 1) & 3;
+    const timeMs = (clusterTs + timecode) * timestampScale / 1e6;
+    const frames = [];
+    if (lacing === 0) {
+      frames.push(buf.subarray(pos, end));
+    } else {
+      const count = buf[pos] + 1; pos += 1;
+      const sizes = [];
+      if (lacing === 1) { // Xiph
+        for (let i = 0; i < count - 1; i++) {
+          let sz = 0; while (buf[pos] === 255) { sz += 255; pos++; }
+          sz += buf[pos]; pos++; sizes.push(sz);
+        }
+      } else if (lacing === 2) { // fixed
+        const sz = Math.floor((end - pos) / count);
+        for (let i = 0; i < count - 1; i++) sizes.push(sz);
+      } else { // EBML
+        let first = readVint(buf, pos, false); pos += first.len;
+        sizes.push(first.value);
+        let prev = first.value;
+        for (let i = 1; i < count - 1; i++) {
+          const v = readVint(buf, pos, false); pos += v.len;
+          const bias = Math.pow(2, 7 * v.len - 1) - 1;
+          prev = prev + (v.value - bias); sizes.push(prev);
+        }
+      }
+      let off = pos;
+      for (const sz of sizes) { frames.push(buf.subarray(off, off + sz)); off += sz; }
+      frames.push(buf.subarray(off, end));
+    }
+    let t = timeMs;
+    for (const f of frames) {
+      if (f.length) packets.push({ data: Buffer.from(f), timeMs: t });
+      t += opusDurationSamples(f) / 48;
+    }
+  }
+  function walk(start, end, clusterTs) {
+    let pos = start;
+    while (pos < end) {
+      let el;
+      try { el = readElement(buf, pos, end); } catch { break; }
+      if (el.next <= pos) break;
+      switch (el.id) {
+        case 0x1a45dfa3: case 0x18538067: case 0x1549a966: // EBML, Segment, Info
+        case 0x1654ae6b: case 0xae: case 0xe1:           // Tracks, TrackEntry, Audio
+          walk(el.start, el.end, clusterTs); break;
+        case 0x2ad7b1: timestampScale = readUint(buf, el.start, el.end) || 1000000; break;
+        case 0x63a2: codecPrivate = Buffer.from(buf.subarray(el.start, el.end)); break;
+        case 0x9f: channels = readUint(buf, el.start, el.end) || 1; break;
+        case 0x1f43b675: { // Cluster: primeiro acha o Timestamp, depois os blocos
+          let ts = 0, q = el.start;
+          while (q < el.end) {
+            let e2; try { e2 = readElement(buf, q, el.end); } catch { break; }
+            if (e2.id === 0xe7) { ts = readUint(buf, e2.start, e2.end); break; }
+            if (e2.next <= q) break; q = e2.next;
+          }
+          walk(el.start, el.end, ts); break;
+        }
+        case 0xa3: parseBlock(el.start, el.end, clusterTs); break; // SimpleBlock
+        case 0xa0: walk(el.start, el.end, clusterTs); break;       // BlockGroup
+        case 0xa1: parseBlock(el.start, el.end, clusterTs); break; // Block
+      }
+      pos = el.next;
+    }
+  }
+  walk(0, buf.length, 0);
+  if (!packets.length) throw new Error("nenhum áudio Opus encontrado no WebM");
+  packets.sort((a, b) => a.timeMs - b.timeMs);
+  let opusHead = codecPrivate;
+  if (!opusHead || opusHead.subarray(0, 8).toString("ascii") !== "OpusHead") {
+    opusHead = Buffer.alloc(19);
+    opusHead.write("OpusHead", 0, "ascii");
+    opusHead[8] = 1; opusHead[9] = channels;
+    opusHead.writeUInt16LE(312, 10);        // pre-skip
+    opusHead.writeUInt32LE(48000, 12);
+  }
+  const preSkip = opusHead.length >= 12 ? opusHead.readUInt16LE(10) : 312;
+  const vendor = Buffer.from("Mercado Musical", "utf8");
+  const opusTags = Buffer.concat([
+    Buffer.from("OpusTags", "ascii"),
+    (() => { const b = Buffer.alloc(4); b.writeUInt32LE(vendor.length); return b; })(),
+    vendor, Buffer.alloc(4),
+  ]);
+  const serial = 0x4d4d5741; // "MMWA"
+  const pages = [oggPage([opusHead], 0, serial, 0, 2),
+                 oggPage([opusTags], 0, serial, 1, 0)];
+  let seq = 2, batch = [], batchGranule = 0;
+  const baseMs = packets[0].timeMs;
+  packets.forEach((pkt, i) => {
+    batch.push(pkt.data);
+    batchGranule = preSkip + Math.round((pkt.timeMs - baseMs) * 48) + opusDurationSamples(pkt.data);
+    const last = i === packets.length - 1;
+    if (batch.length >= 20 || last) {
+      pages.push(oggPage(batch, batchGranule, serial, seq++, last ? 4 : 0));
+      batch = [];
+    }
+  });
+  return Buffer.concat(pages);
 }
 
 const app = express();
@@ -165,6 +345,8 @@ app.post("/webhook", (req, res) => {
 
       for (const status of value.statuses ?? []) {
         console.log("[status] mensagem", status.id, "->", status.status, "| para:", status.recipient_id);
+        const m = db.messages.find(x => x.id === status.id);
+        if (m && m.status !== status.status) { m.status = status.status; updateMessage(m); }
       }
     }
   }
@@ -284,22 +466,86 @@ app.get("/api/media/:id",async(req,res)=>{ if(!authed(req)) return res.status(40
  res.setHeader("Content-Type",j.mime_type||"application/octet-stream");
  if(req.query.download){ const ext=(j.mime_type||"").split("/")[1]?.split(";")[0]||"bin"; res.setHeader("Content-Disposition",`attachment; filename="whatsapp-${req.params.id}.${ext}"`); }
  res.send(Buffer.from(await file.arrayBuffer())); });
-app.post("/api/media",express.raw({type:"*/*",limit:"16mb"}),async(req,res)=>{ if(!authed(req)) return res.status(401).json({error:"login"});
- const {wa_id,author,caption}=req.query; const mime=req.get("content-type")||"application/octet-stream";
- const kind=mime.startsWith("image/")?"image":mime.startsWith("audio/")?"audio":"document";
- const form=new FormData(); form.append("messaging_product","whatsapp"); form.append("type",mime);
- form.append("file",new Blob([req.body],{type:mime}),"arquivo");
- const up=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/media`,{method:"POST",headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`},body:form});
- if(!up.ok) return res.status(502).json({error:"upload recusado",detail:await up.text()});
- const mediaId=(await up.json()).id;
- const payload={messaging_product:"whatsapp",to:wa_id,type:kind,[kind]:{id:mediaId,...(kind!=="audio"&&caption?{caption}:{})}};
- const sent=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,{method:"POST",headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
- if(!sent.ok) return res.status(502).json({error:"envio recusado",detail:await sent.text()});
- const data=await sent.json(); const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:kind,text:caption||`[${kind}]`,media_id:mediaId,mime,ts:Date.now(),status:"sent",author:author||"loja"};
- storeMessage(m); res.json(m); });
+const MEDIA_TYPES = {
+  "image/jpeg": ["image", "jpg"], "image/png": ["image", "png"],
+  "audio/ogg": ["audio", "ogg"], "audio/opus": ["audio", "ogg"],
+  "audio/mpeg": ["audio", "mp3"], "audio/mp4": ["audio", "m4a"],
+  "audio/aac": ["audio", "aac"], "audio/amr": ["audio", "amr"],
+  "video/mp4": ["video", "mp4"], "video/3gpp": ["video", "3gp"],
+  "application/pdf": ["document", "pdf"],
+};
+function metaError(detail, fallback) {
+  let code = null, msg = "";
+  try { const e = JSON.parse(detail).error; code = e?.code; msg = e?.message || ""; } catch {}
+  if ([131047, 131051, 470].includes(code))
+    return "Fora da janela de 24h: a Meta só deixa iniciar conversa com template aprovado. Peça pro cliente chamar a loja primeiro.";
+  return fallback + (msg ? ": " + msg : "") + (code ? ` (código ${code})` : "");
+}
+app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, res) => {
+  if (!authed(req)) return res.status(401).json({ error: "login" });
+  const author = req.query.author, caption = req.query.caption || "";
+  const wa_id = normalizePhone(req.query.wa_id);
+  if (!wa_id) return res.status(400).json({ error: "Escolha uma conversa primeiro." });
+  if (!req.body?.length) return res.status(400).json({ error: "Arquivo vazio, tente de novo." });
+  let mime = (req.get("content-type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  let body = req.body;
+  // Chrome grava WebM/Opus -> vira OGG/Opus, que a Meta aceita
+  if (mime === "audio/webm" || mime === "video/webm") {
+    try { body = webmOpusToOgg(body); mime = "audio/ogg"; }
+    catch (e) {
+      console.error("[mídia] conversão webm falhou", e.message);
+      return res.status(415).json({ error: "Não consegui converter esse áudio. Tente gravar de novo." });
+    }
+  }
+  const known = MEDIA_TYPES[mime];
+  if (!known) {
+    const dica = mime.startsWith("audio/")
+      ? "Esse formato de áudio não é aceito pelo WhatsApp. Envie MP3 ou OGG, ou grave pelo botão do microfone."
+      : mime.startsWith("image/")
+        ? "Essa imagem não é aceita pelo WhatsApp. Envie JPG ou PNG."
+        : "Esse tipo de arquivo não é aceito pelo WhatsApp.";
+    return res.status(415).json({ error: dica });
+  }
+  const [kind, ext] = known;
+  if (mime === "audio/opus") mime = "audio/ogg";
+  const rawName = String(req.query.name || (kind === "audio" ? "audio" : "arquivo"))
+    .replace(/[^\w.\- ]+/g, "").slice(0, 60) || "arquivo";
+  const filename = rawName.toLowerCase().endsWith("." + ext) ? rawName : rawName.replace(/\.[^.]*$/, "") + "." + ext;
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", mime);
+  form.append("file", new Blob([body], { type: mime }), filename);
+  const up = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/media`,
+    { method: "POST", headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` }, body: form });
+  if (!up.ok) {
+    const detail = await up.text();
+    console.error("[mídia] upload recusado", up.status, detail.slice(0, 500));
+    return res.status(502).json({ error: metaError(detail, "A Meta recusou o arquivo") });
+  }
+  const mediaId = (await up.json()).id;
+  const mediaObj = { id: mediaId };
+  if (kind === "audio" && req.query.voice === "1") mediaObj.voice = true;
+  if (kind !== "audio" && caption) mediaObj.caption = caption;
+  if (kind === "document") mediaObj.filename = filename;
+  const payload = { messaging_product: "whatsapp", to: wa_id, type: kind, [kind]: mediaObj };
+  const sent = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,
+    { method: "POST", headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (!sent.ok) {
+    const detail = await sent.text();
+    console.error("[mídia] envio recusado", sent.status, detail.slice(0, 500));
+    return res.status(502).json({ error: metaError(detail, "A Meta recusou o envio") });
+  }
+  const data = await sent.json();
+  const label = { audio: "🎤 Áudio", image: "📷 Foto", video: "🎬 Vídeo", document: "📄 " + filename }[kind];
+  const m = { id: data.messages?.[0]?.id || ("local-" + Date.now()), wa_id, name: "", direction: "out",
+              type: kind, text: caption || label, media_id: mediaId, mime, ts: Date.now(),
+              status: "sent", author: author || "loja" };
+  storeMessage(m); res.json(m);
+});
 app.get("/",(_req,res)=>res.sendFile(path.join(process.cwd(),"public","index.html")));
 app.use(express.static(path.join(process.cwd(),"public")));
 
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 app.listen(Number(PORT), () => {
   console.log(`[webhook] ouvindo na porta ${PORT} — GET /webhook e POST /webhook prontos`);
   console.log(`[webhook] phone_number_id=${PHONE_NUMBER_ID} graph=${GRAPH_API_VERSION}`);

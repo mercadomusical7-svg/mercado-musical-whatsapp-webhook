@@ -120,7 +120,7 @@ app.post("/webhook", (req, res) => {
         // Exemplo: se for texto, o corpo está em message.text?.body
         // NÃO responder automaticamente aqui até o teste ser aprovado pelo Diego.
         const contact=(value.contacts||[]).find(c=>c.wa_id===message.from);
-        storeMessage({id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||`[${message.type}]`, ts:Number(message.timestamp)*1000||Date.now(), status:"received"});
+        storeMessage({id:message.id, wa_id:message.from, name:contact?.profile?.name||"", direction:"in", type:message.type, text:message.text?.body||message.image?.caption||message.document?.caption||`[${message.type}]`,media_id:message[message.type]?.id||"",mime:message[message.type]?.mime_type||"", ts:Number(message.timestamp)*1000||Date.now(), status:"received"});
         handleIncomingMessage({ from: message.from, message, metadata: value.metadata });
       }
 
@@ -223,6 +223,23 @@ app.post("/api/reply",async(req,res)=>{
   const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:"text",text,ts:Date.now(),status:"sent",author:author||"loja"};
   storeMessage(m); res.json(m);
 });
+app.get("/api/media/:id",async(req,res)=>{ if(!authed(req)) return res.status(401).end();
+ const meta=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${req.params.id}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!meta.ok) return res.status(502).end();
+ const j=await meta.json(); const file=await fetch(j.url,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!file.ok) return res.status(502).end();
+ res.setHeader("Content-Type",j.mime_type||"application/octet-stream"); res.send(Buffer.from(await file.arrayBuffer())); });
+app.post("/api/media",express.raw({type:"*/*",limit:"16mb"}),async(req,res)=>{ if(!authed(req)) return res.status(401).json({error:"login"});
+ const {wa_id,author,caption}=req.query; const mime=req.get("content-type")||"application/octet-stream";
+ const kind=mime.startsWith("image/")?"image":mime.startsWith("audio/")?"audio":"document";
+ const form=new FormData(); form.append("messaging_product","whatsapp"); form.append("type",mime);
+ form.append("file",new Blob([req.body],{type:mime}),"arquivo");
+ const up=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/media`,{method:"POST",headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`},body:form});
+ if(!up.ok) return res.status(502).json({error:"upload recusado",detail:await up.text()});
+ const mediaId=(await up.json()).id;
+ const payload={messaging_product:"whatsapp",to:wa_id,type:kind,[kind]:{id:mediaId,...(kind!=="audio"&&caption?{caption}:{})}};
+ const sent=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${PHONE_NUMBER_ID}/messages`,{method:"POST",headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+ if(!sent.ok) return res.status(502).json({error:"envio recusado",detail:await sent.text()});
+ const data=await sent.json(); const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:kind,text:caption||`[${kind}]`,media_id:mediaId,mime,ts:Date.now(),status:"sent",author:author||"loja"};
+ storeMessage(m); res.json(m); });
 app.get("/",(_req,res)=>res.sendFile(path.join(process.cwd(),"public","index.html")));
 app.use(express.static(path.join(process.cwd(),"public")));
 

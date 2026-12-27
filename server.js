@@ -226,7 +226,9 @@ app.post("/api/reply",async(req,res)=>{
 app.get("/api/media/:id",async(req,res)=>{ if(!authed(req)) return res.status(401).end();
  const meta=await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${req.params.id}`,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!meta.ok) return res.status(502).end();
  const j=await meta.json(); const file=await fetch(j.url,{headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`}}); if(!file.ok) return res.status(502).end();
- res.setHeader("Content-Type",j.mime_type||"application/octet-stream"); res.send(Buffer.from(await file.arrayBuffer())); });
+ res.setHeader("Content-Type",j.mime_type||"application/octet-stream");
+ if(req.query.download){ const ext=(j.mime_type||"").split("/")[1]?.split(";")[0]||"bin"; res.setHeader("Content-Disposition",`attachment; filename="whatsapp-${req.params.id}.${ext}"`); }
+ res.send(Buffer.from(await file.arrayBuffer())); });
 app.post("/api/media",express.raw({type:"*/*",limit:"16mb"}),async(req,res)=>{ if(!authed(req)) return res.status(401).json({error:"login"});
  const {wa_id,author,caption}=req.query; const mime=req.get("content-type")||"application/octet-stream";
  const kind=mime.startsWith("image/")?"image":mime.startsWith("audio/")?"audio":"document";

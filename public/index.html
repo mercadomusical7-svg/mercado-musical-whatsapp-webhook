@@ -3,51 +3,114 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Caixa de Entrada — Mercado Musical</title>
+<title>Mercado Musical — WhatsApp</title>
 <style>
-  body{font-family:sans-serif;margin:0;background:#111;color:#eee}
-  header{padding:14px;background:#000}
-  main{display:grid;grid-template-columns:320px 1fr;height:calc(100vh - 54px)}
-  #list{overflow:auto;border-right:1px solid #333}
-  .c{padding:12px;border-bottom:1px solid #222;cursor:pointer}
-  .c:hover{background:#1c1c1c}
-  #chat{display:flex;flex-direction:column}
-  #msgs{flex:1;overflow:auto;padding:16px}
-  .m{max-width:70%;padding:9px 12px;border-radius:12px;margin:6px 0;background:#262626}
-  .out{margin-left:auto;background:#075e54}
-  form{display:flex;gap:8px;padding:12px}
-  input,button{font-size:16px;padding:11px;border-radius:9px;border:1px solid #444;background:#1c1c1c;color:#eee}
-  input{flex:1;min-width:0}
-  button{background:#25d366;color:#000;border:0;font-weight:700;cursor:pointer}
-  button:disabled{opacity:.6;cursor:wait}
-  /* Tela de login própria (a janelinha do navegador pode ser bloqueada) */
-  #login{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;z-index:10}
-  #login.show{display:flex}
-  #login form{flex-direction:column;background:#1c1c1c;border:1px solid #333;border-radius:14px;padding:24px;width:100%;max-width:340px;box-sizing:border-box}
-  #login h2{margin:0 0 4px;font-size:20px}
-  #login p{margin:0 0 8px;color:#bbb;font-size:14px}
-  #login-error{color:#ff8a80;font-size:14px;min-height:18px;margin:0}
-  @media(max-width:700px){main{grid-template-columns:1fr}#list{max-height:38vh}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:#d9dbd5;color:#111b21}
+button,input{font:inherit}
+#app{height:100dvh;display:grid;grid-template-columns:minmax(300px,380px) 1fr;max-width:1600px;margin:auto;background:#fff;box-shadow:0 0 24px #0002}
+/* lista */
+#side{display:flex;flex-direction:column;border-right:1px solid #e9edef;min-height:0;background:#fff}
+#side-head{background:#008069;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px}
+#side-head .logo{width:42px;height:42px;border-radius:50%;background:#fff;color:#008069;display:grid;place-items:center;font-weight:800;font-size:15px;flex:0 0 auto}
+#side-head b{font-size:17px;display:block;line-height:1.15}#side-head small{opacity:.9}
+#search{padding:8px 12px;background:#fff;border-bottom:1px solid #f0f2f5}
+#search input{width:100%;border:0;background:#f0f2f5;border-radius:9px;padding:10px 14px;outline:none}
+#list{overflow:auto;flex:1}
+.conv{display:flex;gap:12px;padding:12px 14px;cursor:pointer;border-bottom:1px solid #f0f2f5;align-items:center}
+.conv:hover{background:#f5f6f6}.conv.active{background:#f0f2f5}
+.avatar{width:49px;height:49px;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:700;font-size:17px;flex:0 0 auto;text-transform:uppercase}
+.conv .mid{flex:1;min-width:0}.conv .name{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .prev{color:#667781;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.conv .prev.unread{color:#111b21;font-weight:600}
+.conv .right{text-align:right;flex:0 0 auto}.conv time{font-size:12px;color:#667781;display:block}
+.conv time.unread{color:#00a884;font-weight:700}
+.badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#25d366;color:#fff;font-size:12px;font-weight:700;margin-top:5px}
+.empty{padding:28px 22px;color:#667781;text-align:center;line-height:1.5}
+/* conversa */
+#chat{display:flex;flex-direction:column;min-height:0;background:#efeae2;background-image:radial-gradient(#d8d0c3 1px,transparent 1px);background-size:22px 22px}
+#chat-head{background:#f0f2f5;padding:8px 16px;display:flex;align-items:center;gap:12px;min-height:65px;border-bottom:1px solid #e9edef}
+#back{display:none;border:0;background:none;font-size:24px;cursor:pointer;padding:4px 8px 4px 0;color:#54656f}
+#chat-head .avatar{width:42px;height:42px;font-size:15px}
+#chat-name{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chat-sub{font-size:13px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#msgs{flex:1;overflow:auto;padding:18px 7%;display:flex;flex-direction:column}
+.day{align-self:center;background:#fff;color:#54656f;font-size:12.5px;padding:6px 12px;border-radius:8px;box-shadow:0 1px 1px #0002;margin:10px 0}
+.bubble{max-width:min(65%,620px);padding:7px 9px 5px;border-radius:8px;margin:2px 0;box-shadow:0 1px 1px #0003;font-size:15px;line-height:1.4;white-space:pre-wrap;word-break:break-word;position:relative}
+.bubble.in{align-self:flex-start;background:#fff;border-top-left-radius:0}
+.bubble.out{align-self:flex-end;background:#d9fdd3;border-top-right-radius:0}
+.bubble .meta{float:right;margin:10px 0 0 14px;font-size:11.5px;color:#667781;white-space:nowrap}
+.bubble .author{display:block;font-size:12.5px;font-weight:700;color:#008069;margin-bottom:2px}
+#welcome{flex:1;display:grid;place-items:center;text-align:center;color:#41525d;padding:24px}
+#welcome .big{font-size:26px;font-weight:300;margin-bottom:8px}
+#composer{background:#f0f2f5;padding:10px 14px;display:flex;gap:10px;align-items:flex-end}
+#author-wrap{display:flex;flex-direction:column;gap:2px}
+#author-wrap label{font-size:11px;color:#667781;padding-left:4px}
+#author{width:92px;border:0;border-radius:18px;padding:10px 12px;background:#fff;outline:none;font-size:14px}
+#text{flex:1;border:0;border-radius:22px;padding:13px 18px;background:#fff;outline:none;font-size:16px;min-width:0}
+#send{width:50px;height:50px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:21px;cursor:pointer;flex:0 0 auto;display:grid;place-items:center}
+#send:disabled{opacity:.55;cursor:wait}
+/* login */
+#login{position:fixed;inset:0;background:#00a884;display:none;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;z-index:20}
+#login.show{display:flex}
+#login form{background:#fff;border-radius:12px;box-shadow:0 8px 30px #0004;padding:30px 28px;width:100%;max-width:380px;text-align:center}
+#login .logo{width:64px;height:64px;margin:0 auto 14px;border-radius:50%;background:#00a884;color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px}
+#login h2{margin:0 0 6px;font-size:21px;font-weight:600}
+#login p{margin:0 0 16px;color:#667781;font-size:14.5px;line-height:1.45}
+#login input{width:100%;border:1px solid #d1d7db;border-radius:9px;padding:13px 14px;font-size:16px;outline:none;margin-bottom:12px}
+#login input:focus{border-color:#00a884}
+#login button{width:100%;border:0;border-radius:24px;padding:13px;background:#00a884;color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+#login button:disabled{opacity:.6;cursor:wait}
+#login-error{color:#c62828;font-size:14px;min-height:18px;margin:0 0 8px!important}
+@media(max-width:760px){
+  #app{grid-template-columns:1fr}
+  #chat{display:none}
+  body.open #side{display:none}
+  body.open #chat{display:flex}
+  #back{display:block}
+  #msgs{padding:14px 12px}
+  .bubble{max-width:84%}
+  #author{width:74px}
+  #composer{padding:8px}
+}
 </style>
 </head>
 <body>
-<header><b>Mercado Musical</b> — caixa de entrada WhatsApp</header>
-<main>
-  <section id="list">Carregando…</section>
+<div id="app">
+  <aside id="side">
+    <div id="side-head">
+      <div class="logo">MM</div>
+      <div><b>Mercado Musical</b><small>Conversas do WhatsApp da loja</small></div>
+    </div>
+    <div id="search"><input id="q" type="search" placeholder="🔎  Procurar conversa" aria-label="Procurar conversa"></div>
+    <section id="list"><div class="empty">Carregando conversas…</div></section>
+  </aside>
+
   <section id="chat">
-    <div id="msgs">Escolha uma conversa.</div>
-    <form id="f">
-      <input id="author" placeholder="Seu nome" style="flex:0 0 110px">
-      <input id="text" placeholder="Responder…" autocomplete="off">
-      <button>Enviar</button>
+    <div id="chat-head">
+      <button id="back" aria-label="Voltar para a lista">←</button>
+      <div class="avatar" id="chat-avatar" style="background:#8696a0">?</div>
+      <div style="min-width:0">
+        <div id="chat-name">Escolha uma conversa</div>
+        <div id="chat-sub">Toque num cliente à esquerda para responder</div>
+      </div>
+    </div>
+    <div id="msgs"><div id="welcome"><div><div class="big">Caixa de entrada da loja</div>As mensagens dos clientes aparecem aqui.<br>Escolha uma conversa para ver e responder.</div></div></div>
+    <form id="composer">
+      <div id="author-wrap">
+        <label for="author">Quem responde</label>
+        <input id="author" placeholder="Seu nome" autocomplete="name">
+      </div>
+      <input id="text" placeholder="Digite uma mensagem" autocomplete="off" aria-label="Digite uma mensagem">
+      <button id="send" type="submit" aria-label="Enviar mensagem" title="Enviar">➤</button>
     </form>
   </section>
-</main>
+</div>
 
 <div id="login" role="dialog" aria-modal="true" aria-labelledby="login-title">
   <form id="login-form">
-    <h2 id="login-title">Caixa de entrada</h2>
-    <p>Digite a senha da caixa de entrada para ver as conversas.</p>
+    <div class="logo">MM</div>
+    <h2 id="login-title">Mercado Musical</h2>
+    <p>Digite a senha da caixa de entrada<br>para ver as conversas dos clientes.</p>
     <input id="login-password" type="password" placeholder="Senha" autocomplete="current-password" required>
     <p id="login-error" aria-live="polite"></p>
     <button id="login-button" type="submit">Entrar</button>
@@ -56,92 +119,172 @@
 
 <script>
 let current = null, convs = [], loginVisible = false;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS = ['#00a884','#7f66ff','#e91e63','#fb8c00','#039be5','#8e24aa','#43a047','#6d4c41','#546e7a','#c0ca33'];
+function colorFor(id){ let h=0; for(const ch of String(id)) h=(h*31+ch.charCodeAt(0))>>>0; return COLORS[h%COLORS.length]; }
+function initials(name, wa){
+  const parts = String(name||'').trim().split(/\s+/).filter(Boolean);
+  if(parts.length) return (parts[0][0] + (parts[1]?.[0]||'')).toUpperCase();
+  return String(wa||'?').slice(-2);
+}
+function fmtListTime(ts){
+  const d=new Date(ts), now=new Date();
+  const sameDay=d.toDateString()===now.toDateString();
+  const yest=new Date(now); yest.setDate(now.getDate()-1);
+  if(sameDay) return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  if(d.toDateString()===yest.toDateString()) return 'ontem';
+  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'});
+}
+function fmtDay(ts){
+  const d=new Date(ts), now=new Date();
+  if(d.toDateString()===now.toDateString()) return 'HOJE';
+  const yest=new Date(now); yest.setDate(now.getDate()-1);
+  if(d.toDateString()===yest.toDateString()) return 'ONTEM';
+  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'}).toUpperCase();
+}
+function fmtPhone(wa){
+  const s=String(wa||'');
+  const m=s.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `+55 ${m[1]} ${m[2]}-${m[3]}` : s;
+}
+/* não lidas: guardadas neste aparelho (última mensagem vista por conversa) */
+function seenMap(){ try{ return JSON.parse(localStorage.getItem('mm-seen')||'{}'); }catch{ return {}; } }
+function markSeen(wa, ts){ const m=seenMap(); m[wa]=ts; try{ localStorage.setItem('mm-seen', JSON.stringify(m)); }catch{} }
+function unreadCount(c){
+  const seen = seenMap()[c.wa_id] || 0;
+  return c.messages.filter(m => m.direction==='in' && m.ts > seen).length;
+}
 
-function showLogin(message) {
+function showLogin(message){
   loginVisible = true;
-  document.getElementById('list').textContent = 'Faça login para ver as conversas.';
-  document.getElementById('login-error').textContent = message || '';
-  document.getElementById('login').classList.add('show');
-  document.getElementById('login-password').focus();
+  $('login-error').textContent = message || '';
+  $('login').classList.add('show');
+  $('login-password').focus();
 }
-function hideLogin() {
+function hideLogin(){
   loginVisible = false;
-  document.getElementById('login').classList.remove('show');
-  document.getElementById('login-password').value = '';
-  document.getElementById('login-error').textContent = '';
+  $('login').classList.remove('show');
+  $('login-password').value = '';
+  $('login-error').textContent = '';
 }
-
-document.getElementById('login-form').onsubmit = async e => {
+$('login-form').onsubmit = async e => {
   e.preventDefault();
-  const button = document.getElementById('login-button');
-  const password = document.getElementById('login-password').value;
+  const button = $('login-button');
   button.disabled = true;
-  document.getElementById('login-error').textContent = '';
-  try {
-    const r = await fetch('/api/login', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({password})
-    });
-    if (!r.ok) {
-      let msg = 'Senha incorreta. Tente de novo.';
-      try { msg = (await r.json()).error || msg; } catch {}
-      document.getElementById('login-error').textContent = msg;
-      document.getElementById('login-password').select();
+  $('login-error').textContent = '';
+  try{
+    const r = await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('login-password').value})});
+    if(!r.ok){
+      let msg='Senha incorreta. Tente de novo.';
+      try{ msg=(await r.json()).error||msg; }catch{}
+      $('login-error').textContent = msg;
+      $('login-password').select();
       return;
     }
     hideLogin();
     await load();
-  } catch {
-    document.getElementById('login-error').textContent = 'Não consegui falar com o servidor. Tente de novo.';
-  } finally {
-    button.disabled = false;
-  }
+  }catch{
+    $('login-error').textContent = 'Não consegui falar com o servidor. Tente de novo.';
+  }finally{ button.disabled=false; }
 };
 
-async function load() {
-  if (loginVisible) return; // não empilha chamadas enquanto a tela de login está aberta
+function renderList(){
+  const q = $('q').value.trim().toLowerCase();
+  const visible = convs.filter(c => !q || (c.name||'').toLowerCase().includes(q) || String(c.wa_id).includes(q));
+  if(!visible.length){
+    $('list').innerHTML = `<div class="empty">${convs.length ? 'Nenhuma conversa com esse nome.' : 'Nenhuma conversa ainda.<br>Quando um cliente chamar no WhatsApp da loja, ele aparece aqui.'}</div>`;
+    return;
+  }
+  $('list').innerHTML = visible.map(c => {
+    const i = convs.indexOf(c);
+    const unread = c.wa_id === current ? 0 : unreadCount(c);
+    const last = c.last || {};
+    const prev = (last.direction==='out' ? '✓✓ ' : '') + (last.text || '');
+    return `<div class="conv ${c.wa_id===current?'active':''}" onclick="openC(${i})">
+      <div class="avatar" style="background:${colorFor(c.wa_id)}">${esc(initials(c.name,c.wa_id))}</div>
+      <div class="mid">
+        <div class="name">${esc(c.name || fmtPhone(c.wa_id))}</div>
+        <div class="prev ${unread?'unread':''}">${esc(prev)}</div>
+      </div>
+      <div class="right">
+        <time class="${unread?'unread':''}">${last.ts ? fmtListTime(last.ts) : ''}</time>
+        ${unread ? `<span class="badge">${unread}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function load(){
+  if(loginVisible) return;
   let r;
-  try {
-    r = await fetch('/api/conversations');
-  } catch {
-    document.getElementById('list').textContent = 'Sem conexão com o servidor. Tentando de novo…';
-    return;
-  }
-  if (r.status === 401) { showLogin(); return; }
-  if (!r.ok) {
-    document.getElementById('list').textContent = 'Erro ao carregar as conversas. Tentando de novo…';
-    return;
-  }
+  try{ r = await fetch('/api/conversations'); }
+  catch{ $('list').innerHTML = '<div class="empty">Sem conexão com o servidor.<br>Tentando de novo…</div>'; return; }
+  if(r.status===401){ showLogin(); return; }
+  if(!r.ok){ $('list').innerHTML = '<div class="empty">Erro ao carregar as conversas.<br>Tentando de novo…</div>'; return; }
   convs = await r.json();
-  document.getElementById('list').innerHTML = convs.length
-    ? convs.map((c, i) => `<div class="c" onclick="openC(${i})"><b>${c.name || c.wa_id}</b><br><small>${c.last.text}</small></div>`).join('')
-    : 'Nenhuma conversa ainda.';
-  if (current) openC(convs.findIndex(c => c.wa_id === current), true);
+  renderList();
+  if(current){
+    const i = convs.findIndex(c => c.wa_id===current);
+    if(i>=0) openC(i, true);
+  }
 }
 
-function openC(i, keep) {
+function openC(i, keep){
   const c = convs[i];
-  if (!c) return;
+  if(!c) return;
   current = c.wa_id;
-  document.getElementById('msgs').innerHTML = c.messages.map(m =>
-    `<div class="m ${m.direction === 'out' ? 'out' : ''}">${m.text}<br><small>${new Date(m.ts).toLocaleString('pt-BR')}${m.author ? ' · ' + m.author : ''}</small></div>`
-  ).join('');
+  if(c.last) markSeen(c.wa_id, c.last.ts);
+  document.body.classList.add('open');
+  $('chat-avatar').textContent = initials(c.name, c.wa_id);
+  $('chat-avatar').style.background = colorFor(c.wa_id);
+  $('chat-name').textContent = c.name || fmtPhone(c.wa_id);
+  $('chat-sub').textContent = fmtPhone(c.wa_id);
+  let html = '', lastDay = '';
+  for(const m of c.messages){
+    const day = fmtDay(m.ts);
+    if(day !== lastDay){ html += `<div class="day">${esc(day)}</div>`; lastDay = day; }
+    const time = new Date(m.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    const author = m.direction==='out' && m.author ? `<span class="author">${esc(m.author)}</span>` : '';
+    const ticks = m.direction==='out' ? ' ✓✓' : '';
+    html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${author}${esc(m.text)}<span class="meta">${time}${ticks}</span></div>`;
+  }
+  const box = $('msgs');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+  box.innerHTML = html || '<div class="empty">Nenhuma mensagem nesta conversa.</div>';
+  if(!keep || nearBottom) box.scrollTop = box.scrollHeight;
+  renderList();
+  if(!keep && matchMedia('(min-width:761px)').matches) $('text').focus();
 }
+$('back').onclick = () => document.body.classList.remove('open');
+$('q').oninput = renderList;
 
-document.getElementById('f').onsubmit = async e => {
+/* nome de quem responde fica guardado neste aparelho */
+$('author').value = localStorage.getItem('mm-author') || '';
+$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value.trim()); }catch{} };
+
+$('composer').onsubmit = async e => {
   e.preventDefault();
-  if (!current) return alert('Escolha uma conversa');
-  const t = document.getElementById('text');
-  const r = await fetch('/api/reply', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({wa_id: current, text: t.value, author: document.getElementById('author').value})
-  });
-  if (r.status === 401) { showLogin('Sessão expirada. Digite a senha de novo.'); return; }
-  if (!r.ok) alert((await r.json()).error);
-  t.value = '';
-  load();
+  const text = $('text').value.trim();
+  if(!current){ alert('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
+  if(!text) return;
+  const button = $('send');
+  button.disabled = true;
+  try{
+    const r = await fetch('/api/reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,text,author:$('author').value.trim()})});
+    if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
+    if(!r.ok){
+      let msg='Não consegui enviar. Tente de novo.';
+      try{ msg=(await r.json()).error||msg; }catch{}
+      alert(msg);
+      return;
+    }
+    $('text').value = '';
+    await load();
+    $('text').focus();
+  }catch{
+    alert('Sem conexão com o servidor. A mensagem não foi enviada.');
+  }finally{ button.disabled=false; }
 };
 
 load();

@@ -45,17 +45,21 @@ if (!APP_SECRET) console.warn("[aviso] APP_SECRET não definido — a validaçã
 // --- Caixa de entrada: armazenamento simples em arquivo JSON ---
 // ATENÇÃO Render Free: disco efêmero, some em redeploy. Produção: Postgres (DATABASE_URL) ou disco pago.
 const DATA_FILE = process.env.DATA_FILE || path.join(process.cwd(), "inbox-data.json");
-let db = { messages: [], contacts: [] };
+let db = { messages: [], contacts: [], reads: {} };
 try { db = JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); } catch {}
 const save = () => { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch(e){ console.error("[inbox] salvar", e.message); } };
 let pool=null;
 if(process.env.DATABASE_URL){ const {default:pg}=await import("pg"); pool=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}});
  await pool.query("CREATE TABLE IF NOT EXISTS inbox_messages(id TEXT PRIMARY KEY,data JSONB NOT NULL,ts BIGINT NOT NULL)");
  await pool.query("CREATE TABLE IF NOT EXISTS inbox_contacts(wa_id TEXT PRIMARY KEY,data JSONB NOT NULL)");
+ await pool.query("CREATE TABLE IF NOT EXISTS inbox_reads(wa_id TEXT PRIMARY KEY,seen_until BIGINT NOT NULL)");
  const r=await pool.query("SELECT data FROM inbox_messages ORDER BY ts"); db.messages=r.rows.map(x=>x.data);
  const rc=await pool.query("SELECT data FROM inbox_contacts"); db.contacts=rc.rows.map(x=>x.data);
+ const rr=await pool.query("SELECT wa_id,seen_until FROM inbox_reads");
+ db.reads=Object.fromEntries(rr.rows.map(x=>[x.wa_id,Number(x.seen_until)]));
  console.log("[inbox] Postgres ligado,",db.messages.length,"mensagens,",db.contacts.length,"contatos"); }
 db.contacts ??= [];
+db.reads ??= {};
 db.internal_media ??= {};
 const INTERNAL_ID="equipe"; // conversa interna fixada Diego+Gustavo+Rock; NUNCA vai para cliente/Meta
 async function storeInternalMedia(id,mime,filename,buffer){
@@ -73,6 +77,17 @@ function storeMessage(m){ if(db.messages.some(x=>x.id===m.id)) return false; db.
 function updateMessage(m){ save(); if(pool) pool.query("UPDATE inbox_messages SET data=$2 WHERE id=$1",[m.id,JSON.stringify(m)]).catch(e=>console.error("[inbox] pg update",e.message)); }
 function storeContact(c){ const i=db.contacts.findIndex(x=>x.wa_id===c.wa_id); if(i>=0) db.contacts[i]={...db.contacts[i],...c}; else db.contacts.push(c); save();
  if(pool) pool.query("INSERT INTO inbox_contacts(wa_id,data) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET data=EXCLUDED.data",[c.wa_id,JSON.stringify(db.contacts.find(x=>x.wa_id===c.wa_id))]).catch(e=>console.error("[inbox] pg contato",e.message)); }
+// Lidas sincronizadas: abrir a conversa em qualquer aparelho marca no
+// servidor (seen_until por conversa) e todos os aparelhos veem o mesmo
+// estado no próximo /api/conversations. Só avança, nunca volta.
+function storeRead(wa_id,ts){
+ const lastTs=db.messages.filter(m=>m.wa_id===wa_id).reduce((a,m)=>Math.max(a,m.ts||0),0);
+ const seen=Math.min(Number(ts)||lastTs,lastTs);
+ if(!seen||seen<=(db.reads[wa_id]||0)) return db.reads[wa_id]||0;
+ db.reads[wa_id]=seen; save();
+ if(pool) pool.query("INSERT INTO inbox_reads(wa_id,seen_until) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET seen_until=GREATEST(inbox_reads.seen_until,EXCLUDED.seen_until)",[wa_id,seen]).catch(e=>console.error("[inbox] pg lida",e.message));
+ return seen;
+}
 if(!db.messages.some(m=>m.wa_id===INTERNAL_ID))
   storeMessage({id:"internal-welcome",wa_id:INTERNAL_ID,name:"Equipe",direction:"internal",type:"text",
     text:"Conversa interna da equipe (Diego, Gustavo e Rock). Mensagens e fotos daqui NÃO vão para o cliente. Se um cliente pedir uma foto específica, o Rock avisa aqui, o Gustavo joga a foto aqui e o Rock manda para o cliente.",
@@ -584,8 +599,14 @@ app.get("/api/conversations",(req,res)=>{
   const by={[INTERNAL_ID]:{wa_id:INTERNAL_ID,name:"📌 Equipe",internal:true,pinned:true,messages:[],created_ts:0}};
   for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0,needs_diego:!!c.needs_diego,needs_reason:c.needs_reason||""};
   for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name&&!by[m.wa_id].name) by[m.wa_id].name=m.name; }
-  const list=Object.values(by).map(c=>({...c,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
+  const list=Object.values(by).map(c=>({...c,seen_until:db.reads[c.wa_id]||0,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
   res.json(list);
+});
+app.post("/api/read",(req,res)=>{
+  if(!authed(req)) return res.status(401).json({error:"login"});
+  const wa_id=req.body?.wa_id===INTERNAL_ID?INTERNAL_ID:normalizePhone(req.body?.wa_id);
+  if(!wa_id) return res.status(400).json({error:"wa_id inválido"});
+  res.json({wa_id,seen_until:storeRead(wa_id,req.body?.ts)});
 });
 app.post("/api/conversations",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});

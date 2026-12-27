@@ -47,7 +47,7 @@ button,input{font:inherit}
 #author-wrap label{font-size:11px;color:#667781;padding-left:4px}
 #author{width:92px;border:0;border-radius:18px;padding:10px 12px;background:#fff;outline:none;font-size:14px}
 #text{flex:1;border:0;border-radius:22px;padding:13px 18px;background:#fff;outline:none;font-size:16px;min-width:0}
-#send{width:50px;height:50px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:21px;cursor:pointer;flex:0 0 auto;display:grid;place-items:center}
+#attach,#mic{width:46px;height:46px;border:0;border-radius:50%;background:#fff;font-size:20px;cursor:pointer;flex:0 0 auto}#send{width:50px;height:50px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:21px;cursor:pointer;flex:0 0 auto;display:grid;place-items:center}
 #send:disabled{opacity:.55;cursor:wait}
 /* login */
 #login{position:fixed;inset:0;background:#00a884;display:none;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;z-index:20}
@@ -100,7 +100,7 @@ button,input{font:inherit}
         <label for="author">Quem responde</label>
         <input id="author" placeholder="Seu nome" autocomplete="name">
       </div>
-      <input id="text" placeholder="Digite uma mensagem" autocomplete="off" aria-label="Digite uma mensagem">
+      <button id="attach" type="button" title="Anexar foto, áudio ou arquivo" aria-label="Anexar">📎</button><input id="file" type="file" accept="image/*,audio/*,.pdf" hidden><button id="mic" type="button" title="Gravar áudio" aria-label="Gravar áudio">🎤</button><input id="text" placeholder="Digite uma mensagem" autocomplete="off" aria-label="Digite uma mensagem">
       <button id="send" type="submit" aria-label="Enviar mensagem" title="Enviar">➤</button>
     </form>
   </section>
@@ -247,7 +247,10 @@ function openC(i, keep){
     const time = new Date(m.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
     const author = m.direction==='out' && m.author ? `<span class="author">${esc(m.author)}</span>` : '';
     const ticks = m.direction==='out' ? ' ✓✓' : '';
-    html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${author}${esc(m.text)}<span class="meta">${time}${ticks}</span></div>`;
+    let media=''; if(m.media_id&&m.type==='image') media=`<img src="/api/media/${m.media_id}" style="max-width:100%;border-radius:8px;display:block;margin-bottom:4px">`;
+    if(m.media_id&&m.type==='audio') media=`<audio controls src="/api/media/${m.media_id}" style="max-width:100%"></audio>`;
+    if(m.media_id&&m.type==='document') media=`<a href="/api/media/${m.media_id}" target="_blank">Abrir arquivo</a><br>`;
+    html += `<div class="bubble ${m.direction==='out'?'out':'in'}">${author}${media}${esc(m.text)}<span class="meta">${time}${ticks}</span></div>`;
   }
   const box = $('msgs');
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
@@ -289,6 +292,14 @@ $('composer').onsubmit = async e => {
 
 load();
 setInterval(load, 10000);
+async function sendFile(file){ if(!current||!file) return; const q=new URLSearchParams({wa_id:current,author:$('author').value.trim(),caption:$('text').value.trim()});
+ const r=await fetch('/api/media?'+q,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
+ if(!r.ok){ alert('Não consegui enviar o arquivo.'); return; } $('text').value=''; load(); }
+$('attach').onclick=()=>$('file').click(); $('file').onchange=e=>sendFile(e.target.files[0]);
+let recorder,chunks=[]; $('mic').onclick=async()=>{ if(recorder&&recorder.state==='recording'){ recorder.stop(); $('mic').textContent='🎤'; return; }
+ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); recorder=new MediaRecorder(stream); chunks=[];
+ recorder.ondataavailable=e=>chunks.push(e.data); recorder.onstop=()=>{ stream.getTracks().forEach(t=>t.stop()); sendFile(new File(chunks,'audio.webm',{type:recorder.mimeType||'audio/webm'})); };
+ recorder.start(); $('mic').textContent='⏹'; };
 </script>
 </body>
 </html>

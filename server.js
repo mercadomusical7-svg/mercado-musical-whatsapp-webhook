@@ -782,7 +782,10 @@ if (ROCK_AUTO_ENABLED) {
     if (wa_id === INTERNAL_ID) continue;
     const lastIn = list.filter((m) => m.direction === "in").at(-1);
     const lastOut = list.filter((m) => m.direction === "out").at(-1);
-    if (lastIn && (!lastOut || lastIn.ts > lastOut.ts) && Date.now() - lastIn.ts < 12 * 60 * 60 * 1000)
+    if (lastIn && Date.now() - lastIn.ts < 24 * 60 * 60 * 1000
+        && ((!lastOut || lastIn.ts > lastOut.ts)
+            || (/\b(compra|compram|pega|pegam|aceita|aceitam)\b.{0,30}\b(instrumento|usado)/.test((lastIn.text||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""))
+                && !lastOut?.text?.includes("Quer negociar seu instrumento"))))
       scheduleRockAuto(wa_id);
   }
 }

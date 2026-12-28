@@ -45,6 +45,13 @@ button,input,textarea,select{font:inherit}
 .conv .right{text-align:right;flex:0 0 auto}.conv time{font-size:12px;color:#667781;display:block}
 .conv time.unread{color:#00a884;font-weight:700}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#25d366;color:#fff;font-size:12px;font-weight:700;margin-top:5px}
+.conv.needs{border-left:5px solid #d32f2f;background:#fff5f5}
+.conv.needs:hover{background:#ffebee}.conv.needs.active{background:#ffcdd2}
+.needs-badge{display:inline-block;background:#d32f2f;color:#fff;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:10px;margin-left:7px;vertical-align:2px;white-space:nowrap}
+#needs-bar{display:none;background:#d32f2f;color:#fff;padding:9px 16px;align-items:center;gap:12px;font-weight:700}
+#needs-bar.show{display:flex}
+#needs-bar span{flex:1;min-width:0}
+#needs-clear{border:0;background:#fff;color:#b71c1c;border-radius:16px;padding:7px 14px;font-weight:800;cursor:pointer;flex:0 0 auto}
 .empty{padding:28px 22px;color:#667781;text-align:center;line-height:1.5}
 /* conversa */
 #chat{display:flex;flex-direction:column;min-height:0;min-width:0;width:100%;background:#efeae2;background-image:radial-gradient(#d8d0c3 1px,transparent 1px);background-size:22px 22px;position:relative}
@@ -145,6 +152,7 @@ button,input,textarea,select{font:inherit}
         <div id="chat-sub">Toque num cliente à esquerda para responder</div>
       </div>
     </div>
+    <div id="needs-bar"><span id="needs-text">⚠️ Precisa do Diego</span><button id="needs-clear" type="button">✓ Já vi</button></div>
     <div id="msgs"><div id="welcome"><div><img src="/logo-mercado-musical.jpg" alt="Mercado Musical"><div class="big">Caixa de entrada da loja</div>As mensagens dos clientes aparecem aqui.<br>Escolha uma conversa para ver e responder.</div></div></div>
     <div id="emoji-panel" aria-label="Emojis"></div>
     <form id="composer">
@@ -309,11 +317,11 @@ function renderList(){
     const last = c.last || null;
     const prevText = last ? (last.transcript ? '🎤 '+last.transcript : last.text || '') : 'Nova conversa — toque para chamar';
     const prev = ticksHtml(last) + esc(prevText);
-    return `<div class="conv ${c.wa_id===current?'active':''}" onclick="openC(${i})">
+    return `<div class="conv ${c.wa_id===current?'active':''} ${c.needs_diego?'needs':''}" onclick="openC(${i})">
       <div class="avatar" style="background:${c.internal?'#008069':colorFor(c.wa_id)}">${c.internal?'👥':esc(initials(c.name,c.wa_id))}</div>
       <div class="mid">
-        <div class="name">${esc(c.name || fmtPhone(c.wa_id))}</div>
-        <div class="prev ${unread?'unread':''}">${c.needs_diego?'⚠️ Precisa do Diego • ':''}${prev}</div>
+        <div class="name">${esc(c.name || fmtPhone(c.wa_id))}${c.needs_diego?'<span class="needs-badge">⚠️ Precisa do Diego</span>':''}</div>
+        <div class="prev ${unread?'unread':''}">${prev}</div>
       </div>
       <div class="right">
         <time class="${unread?'unread':''}">${last?.ts ? fmtListTime(last.ts) : ''}</time>
@@ -364,6 +372,9 @@ function openC(i, keep){
   $('chat-avatar').style.background = c.internal ? '#008069' : colorFor(c.wa_id);
   $('chat-name').textContent = c.name || fmtPhone(c.wa_id);
   $('chat-sub').textContent = c.internal ? 'Diego, Gustavo e Rock • interno, não vai para o cliente' : fmtPhone(c.wa_id);
+  const NEEDS_LABEL = {foto:'mandou foto para o Diego olhar',midia:'mandou mídia para o Diego olhar',humano:'pediu atendimento humano',representante:'parece representante/fornecedor',pagamento_negociacao:'Pix/pagamento/negociação',caso_diego:'caso com o Diego',envio_falhou:'envio falhou'};
+  $('needs-bar').classList.toggle('show', !!c.needs_diego);
+  if(c.needs_diego) $('needs-text').textContent = '⚠️ Precisa do Diego — ' + (NEEDS_LABEL[c.needs_reason] || 'olhar esta conversa');
   textEl.placeholder = c.internal ? 'Mensagem interna para a equipe' : 'Digite uma mensagem';
   const sig = c.messages.map(m => [m.id,m.status,m.transcript||'',m.text].join(':')).join('|');
   if(keep && sig === renderSig){ renderList(); return; }
@@ -409,6 +420,19 @@ async function copyMsg(mi){
   catch{ toast('Não consegui copiar. Selecione o texto com o mouse.'); }
 }
 $('back').onclick = () => document.body.classList.remove('open');
+$('needs-clear').onclick = async () => {
+  if(!current) return;
+  try{
+    const r = await fetch('/api/needs-diego/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current})});
+    if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
+    if(!r.ok){ toast('Não consegui limpar a marca. Tente de novo.'); return; }
+    const c = convs.find(x => x.wa_id===current);
+    if(c){ c.needs_diego=false; c.needs_reason=''; }
+    $('needs-bar').classList.remove('show');
+    renderList();
+    toast('Marca limpa ✓');
+  }catch{ toast('Sem conexão com o servidor. A marca não foi limpa.'); }
+};
 $('q').oninput = renderList;
 
 /* quem responde fica guardado neste aparelho */

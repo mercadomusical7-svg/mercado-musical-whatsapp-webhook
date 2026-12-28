@@ -523,7 +523,16 @@ async function processRockAuto(wa_id) {
   // depois da última resposta da loja, nunca o histórico já respondido.
   const lastOutTs = msgs.filter((m) => m.direction === "out").at(-1)?.ts || 0;
   const cutoff = Math.max(state.last_processed_ts || 0, state.last_processed_ts ? 0 : lastOutTs);
-  const burst = msgs.filter((m) => m.direction === "in" && m.ts > cutoff);
+  let burst = msgs.filter((m) => m.direction === "in" && m.ts > cutoff);
+  // Correção de regra: cliente que perguntou compra de instrumento e só
+  // recebeu boas-vindas (sem /2) é reprocessado no deploy.
+  if (!burst.length && state.stage !== "usado_aguardando_foto") {
+    const lastIn = msgs.filter((m) => m.direction === "in").at(-1);
+    const lastOut = msgs.filter((m) => m.direction === "out").at(-1);
+    if (lastIn && lastOut && !lastOut.text?.includes("Quer negociar seu instrumento")
+        && /\b(compra|compram|pega|pegam|aceita|aceitam)\b.{0,30}\b(instrumento|usado)/.test((lastIn.text||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""))
+        && now.getTime() - lastIn.ts < 24 * 60 * 60 * 1000) burst = [lastIn];
+  }
   if (!burst.length) return;
   const last = burst.at(-1);
   const finish = (newState, needs, reason) => {

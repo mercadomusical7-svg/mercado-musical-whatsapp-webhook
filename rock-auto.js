@@ -216,10 +216,20 @@ export function decideRock({ messages, state = {}, now = new Date(), isFirst = f
     return reply(isStoreOpen(now)
       ? `Estamos abertos agora 🎸 Nosso horário é ${HOURS}. Ficamos no ${ADDRESS}.`
       : `No momento a loja está fechada, mas consigo te ajudar por aqui 🎸 Nosso horário é ${HOURS}. O que você procura?`);
-  if (/\b(entrega|entregam|frete|envio|envia|motoboy|uber)\b/.test(t))
-    return reply("A loja não faz entrega própria 🎸 Você pode pedir pelo WhatsApp e mandar um motoboy/Uber retirar aqui na loja, ou comprar pelo site com Uber Envios, que chega em média em 2 a 4 horas. Qual dessas opções você prefere?");
+  if (/\b(curitiba|regiao metropolitana)\b/.test(t) && s.stage === "entrega_cidade") {
+    s.stage = nextStage(s);
+    return reply("Perfeito! 🎸 A loja não faz entrega própria, mas você pode mandar um motoboy/Uber retirar aqui na loja depois do pagamento confirmado. Quer que eu te explique como pedir?");
+  }
+  if (/\b(outra cidade|outro estado|fora de curitiba|sao paulo|rio de janeiro|salvador)\b/.test(t) && s.stage === "entrega_cidade") {
+    s.stage = nextStage(s);
+    return reply("Nesse caso você compra pelo nosso site, que a gente envia para todo o Brasil 🎸 https://www.lojamercadomusical.com.br/ Me conta o que você procura que eu te ajudo a escolher.");
+  }
+  if (/\b(entrega|entregam|frete|envio|envia|motoboy|uber)\b/.test(t)) {
+    s.stage = "entrega_cidade";
+    return reply("É pra Curitiba ou região metropolitana, ou pra outra cidade/estado? 🎸");
+  }
   if (/\b(garantia)\b/.test(t))
-    return reply("Nossos instrumentos têm 3 meses de garantia contra defeitos de fabricação 🎸 Os seminovos saem revisados pela nossa luthieria interna. Você procura algum modelo específico?");
+    return reply("Tanto os novos quanto os seminovos têm 3 meses de garantia contra defeitos de fabricação 🎸 Os seminovos saem revisados pela nossa luthieria interna. Você procura algum modelo específico?");
   if (/\b(troca de cordas|setup|regulagem|manutencao|conserto|reparo|luthieria)\b/.test(t)) {
     if (/\b(troca de cordas)\b/.test(t)) return reply("A troca de cordas sai R$ 100 + o jogo de cordas que você escolher, com limpeza e hidratação da escala 🎸 Não fazemos na hora: você deixa o instrumento e retira no dia seguinte. Quer que eu te passe o endereço?");
     if (/\b(setup|regulagem)\b/.test(t)) return reply("O setup/regulagem geral sai R$ 280, com limpeza, hidratação, cordas, ajuste do braço e oitavas 🎸 Com nivelamento de trastes sai R$ 380. O prazo médio é de 10 a 15 dias. Quer trazer pra gente avaliar?");

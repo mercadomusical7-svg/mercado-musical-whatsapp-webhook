@@ -47,7 +47,7 @@ button,input,textarea,select{font:inherit}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#25d366;color:#fff;font-size:12px;font-weight:700;margin-top:5px}
 .conv.needs{border-left:5px solid #d32f2f;background:#fff5f5}
 .conv.needs:hover{background:#ffebee}.conv.needs.active{background:#ffcdd2}
-.needs-badge{display:inline-block;background:#d32f2f;color:#fff;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:10px;margin-left:7px;vertical-align:2px;white-space:nowrap}
+.needs-badge{display:inline-block;background:#d32f2f;color:#fff;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:10px;margin:4px 0 2px;white-space:nowrap;flex:0 0 auto}
 #needs-bar{display:none;background:#d32f2f;color:#fff;padding:9px 16px;align-items:center;gap:12px;font-weight:700}
 #needs-bar.show{display:flex}
 #needs-bar span{flex:1;min-width:0}
@@ -320,7 +320,8 @@ function renderList(){
     return `<div class="conv ${c.wa_id===current?'active':''} ${c.needs_diego?'needs':''}" onclick="openC(${i})">
       <div class="avatar" style="background:${c.internal?'#008069':colorFor(c.wa_id)}">${c.internal?'👥':esc(initials(c.name,c.wa_id))}</div>
       <div class="mid">
-        <div class="name">${esc(c.name || fmtPhone(c.wa_id))}${c.needs_diego?'<span class="needs-badge">⚠️ Precisa do Diego</span>':''}</div>
+        <div class="name">${esc(c.name || fmtPhone(c.wa_id))}</div>
+        ${c.needs_diego?'<div><span class="needs-badge">⚠️ Precisa do Diego</span></div>':''}
         <div class="prev ${unread?'unread':''}">${prev}</div>
       </div>
       <div class="right">

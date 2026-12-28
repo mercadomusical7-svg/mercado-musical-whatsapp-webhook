@@ -507,7 +507,7 @@ function noteManual(wa_id, author) {
   // e a marca "Precisa do Diego" sai (texto e mídia passam por aqui).
   if (["Diego", "Gustavo"].includes(author)) {
     const c = db.contacts.find((x) => x.wa_id === wa_id);
-    storeContact({ wa_id, human_until: Date.now() + 12 * 60 * 60 * 1000, needs_diego: false, needs_reason: "", needs_since: 0, needs_cleared_media_id: c?.needs_media_id || c?.needs_cleared_media_id || "", needs_media_id: "" });
+    storeContact({ wa_id, human_until: Date.now() + 12 * 60 * 60 * 1000, needs_diego: false, needs_reason: "", needs_since: 0, needs_cleared_media_id: c?.needs_media_id || c?.needs_cleared_media_id || "", needs_cleared_until: Date.now(), needs_media_id: "" });
   }
 }
 // Mídia que o Diego precisa olhar na caixa (foto de usado, vídeo, arquivo).
@@ -546,7 +546,7 @@ async function processRockAuto(wa_id) {
   const last = burst.at(-1);
   // Foto/vídeo/documento nesta rajada marca "Precisa do Diego" na caixa,
   // mesmo em welcome-only e mesmo se o fluxo abaixo tentaria limpar.
-  const mediaMsg = [...burst].reverse().find((m) => NEEDS_MEDIA_TYPES.has(m.type));
+  const mediaMsg = [...burst].reverse().find((m) => NEEDS_MEDIA_TYPES.has(m.type) && m.ts > (c.needs_cleared_until||0) && m.id !== c.needs_cleared_media_id);
   const mediaReason = mediaMsg ? mediaNeedsReason(mediaMsg.type) : "";
   const alreadyMarkedForThisMedia = !!(mediaMsg && c.needs_diego && c.needs_media_id === mediaMsg.id);
   const finish = (newState, needs, reason) => {
@@ -664,7 +664,7 @@ app.post("/api/needs-diego/clear",(req,res)=>{
   const wa_id=normalizePhone(req.body?.wa_id);
   if(!wa_id) return res.status(400).json({error:"wa_id inválido"});
   const c=db.contacts.find(x=>x.wa_id===wa_id);
-  storeContact({wa_id,needs_diego:false,needs_reason:"",needs_since:0,needs_cleared_media_id:c?.needs_media_id||c?.needs_cleared_media_id||"",needs_media_id:""});
+  storeContact({wa_id,needs_diego:false,needs_reason:"",needs_since:0,needs_cleared_media_id:c?.needs_media_id||c?.needs_cleared_media_id||"",needs_cleared_until:Date.now(),needs_media_id:""});
   res.json({wa_id,needs_diego:false});
 });
 app.post("/api/conversations",(req,res)=>{
@@ -864,7 +864,8 @@ if (ROCK_AUTO_ENABLED && !ROCK_WELCOME_ONLY) {
     if (!media || Date.now() - media.ts > 48 * 60 * 60 * 1000) continue;
     const manualAfter = list.some((m) => m.direction === "out" && ["Diego", "Gustavo"].includes(m.author) && m.ts > media.ts);
     const c = contactOf(wa_id);
-    if (manualAfter || c.needs_diego || c.needs_cleared_media_id === media.id) continue;
+    const clearedMsg = c.needs_cleared_media_id ? list.find((m) => m.id === c.needs_cleared_media_id) : null;
+    if (manualAfter || c.needs_diego || c.needs_cleared_media_id === media.id || media.ts <= (c.needs_cleared_until||0) || (clearedMsg && media.ts <= clearedMsg.ts)) continue;
     storeContact({ wa_id, needs_diego: true, needs_reason: mediaNeedsReason(media.type), needs_since: media.ts, needs_media_id: media.id });
     console.log("[needs-diego] mídia pendente marcada na caixa:", wa_id, media.type);
   }

@@ -92,6 +92,14 @@ button,input,textarea,select{font:inherit}
 .icon-btn:hover{background:#e9edef}
 #send{width:50px;height:50px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:21px;cursor:pointer;flex:0 0 auto;display:grid;place-items:center}
 #send:disabled{opacity:.45;cursor:default}
+#quick-menu{display:none;background:#fff;border-top:1px solid #e9edef;max-height:min(46dvh,340px);overflow:auto;box-shadow:0 -4px 16px #0002}
+#quick-menu.show{display:block}
+#quick-menu .quick-head{padding:9px 16px 5px;color:#667781;font-size:12.5px;font-weight:700}
+.quick-item{display:block;width:100%;border:0;background:#fff;text-align:left;padding:10px 16px;cursor:pointer;border-top:1px solid #f0f2f5}
+.quick-item:hover,.quick-item.selected{background:#e7f6ef}
+.quick-item b{color:#008069;font-size:15px;margin-right:8px}
+.quick-item .quick-label{font-weight:600}
+.quick-item .quick-preview{display:block;color:#667781;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 #emoji-panel{display:none;background:#fff;border-top:1px solid #e9edef;padding:10px 14px;font-size:24px;line-height:1.7}
 #emoji-panel.show{display:block}
 #emoji-panel button{border:0;background:none;font-size:24px;cursor:pointer;padding:2px 4px;border-radius:8px}
@@ -155,6 +163,7 @@ button,input,textarea,select{font:inherit}
     <div id="needs-bar"><span id="needs-text">⚠️ Precisa do Diego</span><button id="needs-clear" type="button">✓ Já vi</button></div>
     <div id="msgs"><div id="welcome"><div><img src="/logo-mercado-musical.jpg" alt="Mercado Musical"><div class="big">Caixa de entrada da loja</div>As mensagens dos clientes aparecem aqui.<br>Escolha uma conversa para ver e responder.</div></div></div>
     <div id="emoji-panel" aria-label="Emojis"></div>
+    <div id="quick-menu" role="listbox" aria-label="Respostas rápidas"></div>
     <form id="composer">
       <div id="author-wrap">
         <label for="author">Quem responde</label>
@@ -451,8 +460,144 @@ const drafts = {};
 function saveDraft(){ if(current) drafts[current] = $('text').value; }
 function restoreDraft(){ $('text').value = drafts[current] || ''; autoGrow(); }
 
-/* composer: Enter envia, Shift+Enter pula linha, campo cresce (sem gravar áudio: decisão do Diego) */
 const textEl = $('text');
+/* respostas rápidas com barra, igual WhatsApp Business: digitar / abre
+   o menu, clicar/Enter/Tab expande no campo para revisar antes de enviar.
+   Textos fiéis a respostas-rapidas.md. Sem /4 e /Horário. /PIX: explicação + CNPJ separado, nunca copia-e-cola. */
+const QUICK_REPLIES = [
+  {shortcut:'/2', label:'Negociar usado', text:`💥 Quer negociar seu instrumento ou equipamento usado? Siga os passos abaixo:
+1️⃣ Envie uma foto do produto que deseja vender para verificarmos se trabalhamos com ele.
+2️⃣ Caso a resposta seja sim, leve o item até nossa loja junto com:
+✅ Documentos pessoais
+✅ Comprovante de residência (máximo 3 meses, no seu nome ou de seus pais).
+🚨 Importante:
+🎸 Só pegamos usados, com valor para revenda!!
+🎸 *Só compramos na loja física em Curitiba* !!!
+🚨 SOMOS DE *CURITIBA PR*, PARA PRODUTOS DE FORA DA CIDADE, *O ENVIO É DE RESPONSABILIDADE DO VENDEDOR.*
+🚨 Não avaliamos por FOTOS
+🚨 Não aceitamos:
+✅ Instrumentos quebrados ou danificados
+✅ Problemas elétricos
+✅ Com fortes marcas de uso
+🚨 O instrumento deve estar 100%, Revisado e Limpo
+Venha nos visitar e faça seu negócio com segurança! 💼 🎶`},
+  {shortcut:'/22', label:'Avaliação de usado aprovado', text:`😊 Pegamos sim seu instrumento. O próximo passo é trazer ele até uma de nossas lojas para fazermos uma avaliação física completa. Aqui realizamos os testes, conferimos todos os detalhes e conversamos com calma para chegar na melhor proposta de negociação para você 🎸
+
+📌 *Não avaliamos por fotos, apenas presencialmente.*
+
+🚨 Importante:
+*O instrumento deve estar 100% funcionando, revisado e limpo.*
+
+📌 *A AVALIAÇÃO É SOBRE O PREÇO DE CUSTO NA FÁBRICA, E NÃO SOBRE O PREÇO DE VENDA!!*
+
+📌 *SOMOS DE CURITIBA PR, PARA PRODUTOS DE FORA DA CIDADE, O ENVIO É DE RESPONSABILIDADE DO VENDEDOR.*
+
+📍 *Endereço Curitiba:*
+Shopping Boulevard – Loja 2006
+BR-116, Linha Verde, 16303
+Xaxim – Curitiba
+🕰 *Horários para avaliação Curitiba:*
+Segunda a Sexta: 11h às 21:00h
+Sábado: 11h às 21:00h
+Domingo: 14h às 18:00h
+Ficamos no aguardo da sua visita 😉🎶`},
+  {shortcut:'/5', label:'Endereço + horários de avaliação', text:`📍 Endereço da loja: Mercado Musical
+Shopping Boulevard – Loja 2006
+BR-116, Linha Verde, 16303
+Xaxim – Curitiba
+
+🕰 Horários para avaliação Curitiba:
+Segunda a Sexta: 11h às 21:00h
+Sábado: 11h às 21:00h
+Domingo: 14h às 18:00h
+
+Ficamos no aguardo da sua visita 😉🎶`},
+  {shortcut:'/3', label:'Manutenção', text:`A sim legal, e qual seria a manutenção a ser feita?`},
+  {shortcut:'/Redes', label:'Sem estoque + redes sociais', text:`Infelizmente, no momento, não temos esse produto em estoque. 😞
+
+Mas acompanhe todas as novidades e produtos que chegam na loja seguindo nossas redes sociais:
+
+Facebook: lojamercadomusical
+Instagram: @lojamercadomusical
+TikTok: @lojamercadomusical
+
+Fique de olho, e assim que o produto aparecer por aqui, você garante o seu! 🎶`},
+  {shortcut:'/carrinho', label:'Carrinho abandonado', text:`👋 Ei, tudo bem? Notamos que você deixou seu carrinho cheio de música por aqui 😄
+
+Queremos saber se teve algum problema ou dúvida na hora de finalizar.
+Podemos te ajudar com algo? Frete, forma de pagamento ou mais informações sobre o produto — o que precisar!
+
+🎵 Fala com a gente, vai ser um prazer te atender!`},
+  {shortcut:'/Endereço', label:'Endereço curto', text:`Shopping Boulevard – Loja 2006
+BR-116, Linha Verde, 16303
+Xaxim – Curitiba`},
+  {shortcut:'/PIX', label:'Pix CNPJ Banco Inter — 2 mensagens separadas',
+   text:`Para pagar via Pix, nossa chave é o CNPJ da loja, no Banco Inter. Vou te mandar a chave na próxima mensagem, sozinha, pra você copiar fácil. Depois de pagar, me manda o comprovante por aqui, por favor 😊`,
+   messages:[`Para pagar via Pix, nossa chave é o CNPJ da loja, no Banco Inter. Vou te mandar a chave na próxima mensagem, sozinha, pra você copiar fácil. Depois de pagar, me manda o comprovante por aqui, por favor 😊`, '35078460000117']},
+];
+const quickNorm = s => String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function quickByShortcut(token){
+  const t = quickNorm(token);
+  return QUICK_REPLIES.find(q => quickNorm(q.shortcut) === t) || null;
+}
+/* ao enviar, nenhum atalho conhecido vai literal: /22 vira o texto completo */
+function expandQuickText(text){
+  return String(text||'').replace(/(^|\s)(\/[^\s]+)(?=\s|$)/g, (all, pre, token) => {
+    const q = quickByShortcut(token);
+    return q && !q.messages ? pre + q.text : all; // /PIX nunca expande junto: são 2 mensagens
+  });
+}
+let quickMatches = [], quickIndex = 0, quickToken = null, pendingPix = null; // {wa_id, second} aguardando envio da explicação
+function hideQuickMenu(){
+  quickMatches = []; quickToken = null;
+  $('quick-menu').classList.remove('show');
+  $('quick-menu').innerHTML = '';
+}
+function updateQuickMenu(){
+  const cursor = textEl.selectionStart ?? textEl.value.length;
+  const before = textEl.value.slice(0, cursor);
+  const m = before.match(/(^|\s)(\/[^\s]*)$/);
+  if(!m){ hideQuickMenu(); return; }
+  const token = m[2];
+  const query = quickNorm(token.slice(1));
+  quickMatches = QUICK_REPLIES.filter(q =>
+    quickNorm(q.shortcut.slice(1)).startsWith(query) || quickNorm(q.label).includes(query));
+  if(!quickMatches.length){ hideQuickMenu(); return; }
+  quickToken = {start: cursor - token.length, end: cursor};
+  if(quickIndex >= quickMatches.length) quickIndex = 0;
+  $('quick-menu').innerHTML = '<div class="quick-head">Respostas rápidas — toque para preencher, revise e envie</div>' +
+    quickMatches.map((q,i) => `<button type="button" role="option" aria-selected="${i===quickIndex}" class="quick-item ${i===quickIndex?'selected':''}" data-quick="${esc(q.shortcut)}"><b>${esc(q.shortcut)}</b><span class="quick-label">${esc(q.label)}</span><span class="quick-preview">${esc(q.text.split('\n')[0])}</span></button>`).join('');
+  $('quick-menu').classList.add('show');
+}
+function applyQuickReply(q){
+  if(!q || !quickToken) return false;
+  const {start, end} = quickToken;
+  textEl.value = textEl.value.slice(0,start) + q.text + textEl.value.slice(end);
+  const pos = start + q.text.length;
+  if(q.messages && current && current !== 'equipe'){
+    pendingPix = {wa_id: current, second: q.messages[1]};
+    toast('Pix em 2 mensagens: ao enviar, vai esta explicação e depois só o CNPJ, separado.', 6000);
+  } else if(q.messages){
+    pendingPix = null;
+    toast('Na Equipe o /PIX só preenche a explicação, não envia Pix a cliente.', 6000);
+  }
+  hideQuickMenu();
+  textEl.focus();
+  textEl.selectionStart = textEl.selectionEnd = pos;
+  saveDraft(); autoGrow();
+  return true;
+}
+$('quick-menu').addEventListener('mousedown', e => {
+  const btn = e.target.closest('[data-quick]');
+  if(!btn) return;
+  e.preventDefault();
+  applyQuickReply(quickByShortcut(btn.dataset.quick));
+});
+textEl.addEventListener('input', () => { quickIndex = 0; if(pendingPix && !textEl.value.includes('Banco Inter')) pendingPix = null; updateQuickMenu(); });
+textEl.addEventListener('click', updateQuickMenu);
+textEl.addEventListener('blur', () => setTimeout(hideQuickMenu, 150));
+
+/* composer: Enter envia, Shift+Enter pula linha, campo cresce (sem gravar áudio: decisão do Diego) */
 function autoGrow(){
   textEl.style.height = 'auto';
   textEl.style.height = Math.min(textEl.scrollHeight, 120) + 'px';
@@ -461,6 +606,20 @@ function autoGrow(){
 }
 textEl.addEventListener('input', autoGrow);
 textEl.addEventListener('keydown', e => {
+  if(quickMatches.length && quickToken){
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      e.preventDefault();
+      quickIndex = (quickIndex + (e.key==='ArrowDown'?1:-1) + quickMatches.length) % quickMatches.length;
+      updateQuickMenu();
+      return;
+    }
+    if((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab'){
+      e.preventDefault();
+      applyQuickReply(quickMatches[quickIndex]);
+      return;
+    }
+    if(e.key === 'Escape'){ e.preventDefault(); hideQuickMenu(); return; }
+  }
   if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('composer').requestSubmit(); }
 });
 textEl.addEventListener('paste', e => {
@@ -492,25 +651,50 @@ $('emoji-panel').onclick = e => {
 
 $('composer').onsubmit = async e => {
   e.preventDefault();
-  const text = textEl.value.trim();
+  const raw = textEl.value.trim();
+  hideQuickMenu();
   if(!current){ toast('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
-  if(!text || busy) return;
+  if(!raw || busy) return;
+  const pix = quickByShortcut('/PIX');
+  const isPixExact = quickNorm(raw) === '/pix';
+  const hasPixToken = /(^|\s)\/pix(?=\s|$)/i.test(raw);
+  if(hasPixToken && !isPixExact){
+    toast('Use o /PIX sozinho no campo: ele envia explicação e CNPJ em mensagens separadas.', 7000);
+    return;
+  }
+  let messages;
+  if(isPixExact && current !== 'equipe'){
+    messages = [...pix.messages];
+  } else if(isPixExact){
+    messages = [pix.text]; // Equipe: interno, sem sequência de Pix
+  } else if(pendingPix && pendingPix.wa_id === current){
+    messages = [expandQuickText(raw), pendingPix.second];
+  } else {
+    messages = [expandQuickText(raw)];
+  }
+  if(messages.length > 1 && !confirm('Enviar o Pix em 2 mensagens separadas?\n\n1) Explicação Pix CNPJ Banco Inter, pedindo comprovante\n2) Só o CNPJ, sozinho para copiar')) return;
   busy = true; $('send').disabled = true;
   try{
-    const r = await fetch('/api/reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,text,author:$('author').value})});
-    if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
-    if(!r.ok){
-      let msg='Não consegui enviar. Tente de novo.';
-      try{ msg=(await r.json()).error||msg; }catch{}
-      toast(msg, 7000);
-      return;
+    for(let i=0;i<messages.length;i++){
+      const r = await fetch('/api/reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,text:messages[i],author:$('author').value})});
+      if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
+      if(!r.ok){
+        let msg='Não consegui enviar. Tente de novo.';
+        try{ msg=(await r.json()).error||msg; }catch{}
+        if(i>0){ // explicação foi, CNPJ não: deixa só o CNPJ no campo para reenviar
+          textEl.value = messages[i]; pendingPix = null; saveDraft(); autoGrow();
+          toast('A explicação foi, mas o CNPJ não. Ele ficou no campo: confira e envie de novo. ' + msg, 9000);
+        } else toast(msg, 7000);
+        return;
+      }
     }
+    pendingPix = null;
     textEl.value = ''; drafts[current] = ''; autoGrow();
     $('emoji-panel').classList.remove('show');
     await load();
     textEl.focus();
   }catch{
-    toast('Sem conexão com o servidor. A mensagem não foi enviada.');
+    toast('Sem conexão com o servidor. Confira na conversa antes de reenviar.');
   }finally{ busy = false; $('send').disabled = false; }
 };
 
@@ -525,6 +709,7 @@ $('new-form').onsubmit=async e=>{ e.preventDefault();
 
 async function sendFile(file, opts={}){
   if(!file) return;
+  if(/(^|\s)\/pix(?=\s|$)/i.test(opts.caption ?? textEl.value)){ toast('O /PIX não vai como legenda: envie pelo campo de mensagem, em 2 mensagens separadas.',7000); return false; }
   if(!current){ toast('Escolha uma conversa primeiro, tocando num cliente da lista.'); return; }
   if(busy) return;
   busy = true;
@@ -532,7 +717,7 @@ async function sendFile(file, opts={}){
   toast('Enviando ' + kindName + '…', 15000);
   try{
     const q = new URLSearchParams({wa_id:current, author:$('author').value,
-      caption: opts.caption ?? textEl.value.trim(), name: file.name || kindName});
+      caption: expandQuickText(opts.caption ?? textEl.value.trim()), name: file.name || kindName});
     if(opts.voice) q.set('voice','1');
     const r = await fetch('/api/media?'+q,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});
     if(r.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return false; }

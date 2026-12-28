@@ -691,6 +691,19 @@ app.post("/api/reply",async(req,res)=>{
   const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:"",direction:"out",type:"text",text,ts:Date.now(),status:"sent",author:author||"loja"};
   storeMessage(m); noteManual(wa_id,author); res.json(m);
 });
+app.post("/api/template",async(req,res)=>{
+  if(!authed(req)) return res.status(401).json({error:"login"});
+  const wa_id=normalizePhone(req.body?.wa_id||req.body?.phone);
+  const template=String(req.body?.template||"").trim();
+  const params=Array.isArray(req.body?.params)?req.body.params.map(x=>String(x).slice(0,200)):[];
+  const author=["Rock","Diego","Gustavo"].includes(req.body?.author)?req.body.author:"Rock";
+  if(!wa_id||!template) return res.status(400).json({error:"wa_id e template obrigatórios"});
+  const components=params.length?[{type:"body",parameters:params.map(text=>({type:"text",text}))}]:[];
+  const data=await sendTemplate(wa_id,template,"pt_BR",components);
+  if(!data) return res.status(502).json({error:"A Meta recusou o envio do modelo"});
+  const m={id:data.messages?.[0]?.id||("local-"+Date.now()),wa_id,name:String(req.body?.name||"").slice(0,80),direction:"out",type:"template",text:`[modelo ${template}] ${params.join(" · ")}`,ts:Date.now(),status:"sent",author};
+  storeContact({wa_id,name:m.name,created_ts:Date.now()}); storeMessage(m); noteManual(wa_id,author); res.json(m);
+});
 app.get("/api/media/:id",async(req,res)=>{ if(!authed(req)) return res.status(401).end();
  if(req.params.id.startsWith("internal-")){ const m=await getInternalMedia(req.params.id); if(!m) return res.status(404).end();
    res.setHeader("Content-Type",m.mime||"application/octet-stream");

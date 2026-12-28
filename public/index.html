@@ -657,14 +657,15 @@ $('composer').onsubmit = async e => {
     toast('Use o /PIX sozinho no campo: ele envia explicação e CNPJ em mensagens separadas.', 7000);
     return;
   }
-  if(quickNorm(raw) === '/chamar'){
+  if(quickNorm(raw) === '/chamar' || quickNorm(raw).startsWith('/chamar ')){
     if(current === 'equipe'){ toast('O /chamar é pra cliente, não na Equipe.', 6000); return; }
     if(!confirm('Chamar este cliente pelo modelo aprovado da Meta?\\n\\nVai a mensagem pronta do modelo. Quando ele responder, você pode mandar texto, link e contrato normal.')) return;
     busy = true; $('send').disabled = true;
     try{
       const c = convs.find(x => x.wa_id === current);
       const firstName = String(c?.name || '').trim().split(/\\s+/)[0] || 'tudo bem';
-      const tr = await fetch('/api/template',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,name:c?.name||'',template:'followup_atendimento',params:[firstName,'atendimento na loja'],author:$('author').value})});
+      const referencia = raw.replace(/^\/chamar\s*/i,'').trim() || 'atendimento na loja';
+      const tr = await fetch('/api/template',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,name:c?.name||'',template:'followup_atendimento',params:[firstName,referencia],author:$('author').value})});
       if(tr.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
       if(!tr.ok){ let msg='Não consegui chamar. Se o cliente falou com a loja nas últimas 24h, mande texto normal.'; try{ msg=(await tr.json()).error||msg; }catch{} toast(msg, 8000); return; }
       textEl.value = ''; drafts[current] = ''; autoGrow();

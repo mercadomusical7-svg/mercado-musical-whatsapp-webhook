@@ -23,10 +23,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { decideRock } from "./rock-auto.js";
+import { decideRock, welcomeText } from "./rock-auto.js";
 
 const GRAPH_BASE_URL=(process.env.GRAPH_BASE_URL||"https://graph.facebook.com").replace(/\/$/,"");
 const ROCK_AUTO_ENABLED=process.env.ROCK_AUTO_ENABLED!=="false";
+const ROCK_WELCOME_ONLY=process.env.ROCK_WELCOME_ONLY==="true";
 const ROCK_AUTO_DELAY_MS=Number(process.env.ROCK_AUTO_DELAY_MS||3500);
 const {
   VERIFY_TOKEN,
@@ -507,7 +508,7 @@ function noteManual(wa_id, author) {
     storeContact({ wa_id, human_until: Date.now() + 12 * 60 * 60 * 1000, needs_diego: false, needs_reason: "" });
 }
 function scheduleRockAuto(wa_id) {
-  if (!ROCK_AUTO_ENABLED || wa_id === INTERNAL_ID) return;
+  if ((!ROCK_AUTO_ENABLED && !ROCK_WELCOME_ONLY) || wa_id === INTERNAL_ID) return;
   clearTimeout(rockTimers.get(wa_id));
   rockTimers.set(wa_id, setTimeout(() => {
     rockTimers.delete(wa_id);
@@ -526,7 +527,7 @@ async function processRockAuto(wa_id) {
   let burst = msgs.filter((m) => m.direction === "in" && m.ts > cutoff);
   // Correção de regra: cliente que perguntou compra de instrumento e só
   // recebeu boas-vindas (sem /2) é reprocessado no deploy.
-  if (!burst.length && state.stage !== "usado_aguardando_foto") {
+  if (!ROCK_WELCOME_ONLY && !burst.length && state.stage !== "usado_aguardando_foto") {
     const lastIn = msgs.filter((m) => m.direction === "in").at(-1);
     const lastOut = msgs.filter((m) => m.direction === "out").at(-1);
     if (lastIn && lastOut && !lastOut.text?.includes("Quer negociar seu instrumento")
@@ -556,6 +557,19 @@ async function processRockAuto(wa_id) {
   const isFirst = prior.length === 0;
   const returning = !isFirst && burst[0].ts - prior.at(-1).ts > 7 * 24 * 60 * 60 * 1000;
   if (returning) { state.answers = {}; state.stage = undefined; state.completed_at = undefined; state.welcomed = false; }
+  if (ROCK_WELCOME_ONLY) {
+    if (!isFirst && !returning) { finish(state, false, ""); return; }
+    await markReadTyping(last.id);
+    const text = welcomeText(now);
+    const data = await sendText(wa_id, text);
+    const ok = data && !data.error;
+    storeMessage({ id: data?.messages?.[0]?.id || ("rock-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex")),
+      wa_id, name: "", direction: "out", type: "text", text, ts: Date.now(),
+      status: ok ? "sent" : "failed", author: "Rock", auto: true });
+    state.welcomed = ok;
+    finish(state, !ok, ok ? "" : "envio_falhou");
+    return;
+  }
   await markReadTyping(last.id);
   const decision = decideRock({ messages: burst, state, now, isFirst, returning });
   const newState = decision.state || state;
@@ -589,7 +603,7 @@ async function processRockAuto(wa_id) {
 }
 
 // Saúde do servidor (para conferir que está no ar antes de cadastrar na Meta)
-app.get("/health", (_req, res) => res.json({ ok: true, phone_number_id: PHONE_NUMBER_ID, rock_auto: ROCK_AUTO_ENABLED }));
+app.get("/health", (_req, res) => res.json({ ok: true, phone_number_id: PHONE_NUMBER_ID, rock_auto: ROCK_AUTO_ENABLED, rock_welcome_only: ROCK_WELCOME_ONLY }));
 
 
 // --- Login simples (senha única da loja em INBOX_PASSWORD, cookie assinado) ---
@@ -775,7 +789,7 @@ app.use(express.static(path.join(process.cwd(),"public")));
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 // Ao subir (deploy/restart), retoma cliente que chamou nas últimas 12h e
 // ainda não teve resposta da loja — sem responder conversa antiga encerrada.
-if (ROCK_AUTO_ENABLED) {
+if (ROCK_AUTO_ENABLED && !ROCK_WELCOME_ONLY) {
   const byWa = {};
   for (const m of db.messages) (byWa[m.wa_id] ??= []).push(m);
   for (const [wa_id, list] of Object.entries(byWa)) {

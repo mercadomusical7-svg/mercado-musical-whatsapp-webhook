@@ -503,10 +503,18 @@ async function markReadTyping(messageId) {
   } catch (e) { console.error("[rock] lido/digitando", e.message); }
 }
 function noteManual(wa_id, author) {
-  // Diego/Gustavo assumiu na mão: Rock automático pausa 12h nesta conversa.
-  if (["Diego", "Gustavo"].includes(author))
-    storeContact({ wa_id, human_until: Date.now() + 12 * 60 * 60 * 1000, needs_diego: false, needs_reason: "" });
+  // Diego/Gustavo assumiu na mão: Rock automático pausa 12h nesta conversa
+  // e a marca "Precisa do Diego" sai (texto e mídia passam por aqui).
+  if (["Diego", "Gustavo"].includes(author)) {
+    const c = db.contacts.find((x) => x.wa_id === wa_id);
+    storeContact({ wa_id, human_until: Date.now() + 12 * 60 * 60 * 1000, needs_diego: false, needs_reason: "", needs_since: 0, needs_cleared_media_id: c?.needs_media_id || c?.needs_cleared_media_id || "", needs_media_id: "" });
+  }
 }
+// Mídia que o Diego precisa olhar na caixa (foto de usado, vídeo, arquivo).
+// Áudio/sticker não marcam. A marca é só na caixa: nada de foto no chat
+// principal e nenhuma resposta automática ao cliente por causa disso.
+const NEEDS_MEDIA_TYPES = new Set(["image", "video", "document"]);
+function mediaNeedsReason(type) { return type === "image" ? "foto" : "midia"; }
 function scheduleRockAuto(wa_id) {
   if ((!ROCK_AUTO_ENABLED && !ROCK_WELCOME_ONLY) || wa_id === INTERNAL_ID) return;
   clearTimeout(rockTimers.get(wa_id));
@@ -536,9 +544,25 @@ async function processRockAuto(wa_id) {
   }
   if (!burst.length) return;
   const last = burst.at(-1);
+  // Foto/vídeo/documento nesta rajada marca "Precisa do Diego" na caixa,
+  // mesmo em welcome-only e mesmo se o fluxo abaixo tentaria limpar.
+  const mediaMsg = [...burst].reverse().find((m) => NEEDS_MEDIA_TYPES.has(m.type));
+  const mediaReason = mediaMsg ? mediaNeedsReason(mediaMsg.type) : "";
+  const alreadyMarkedForThisMedia = !!(mediaMsg && c.needs_diego && c.needs_media_id === mediaMsg.id);
   const finish = (newState, needs, reason) => {
     newState.last_processed_ts = last.ts;
-    storeContact({ wa_id, rock_state: newState, needs_diego: !!needs, needs_reason: needs ? reason : "" });
+    const finalNeeds = !!needs || !!mediaMsg;
+    const finalReason = needs && reason && reason !== "caso_diego" ? reason : (mediaReason || reason || "");
+    storeContact({ wa_id, rock_state: newState, needs_diego: finalNeeds,
+      needs_reason: finalNeeds ? finalReason : "",
+      needs_since: finalNeeds ? (alreadyMarkedForThisMedia && c.needs_since ? c.needs_since : Date.now()) : 0,
+      needs_media_id: mediaMsg ? mediaMsg.id : (finalNeeds ? (c.needs_media_id || "") : "") });
+  };
+  // Aviso na Equipe uma vez por mídia nova (não repete a cada rajada).
+  const alertMediaOnce = (newState) => {
+    if (!mediaMsg || alreadyMarkedForThisMedia) return;
+    alertEquipe(wa_id, mediaReason, mediaMsg.text && !/^\[(image|video|document)\]$/.test(mediaMsg.text) ? mediaMsg.text : `[${mediaMsg.type}]`);
+    newState.last_alert_at = now.getTime();
   };
   // Caso já com o Diego (humano/foto/representante...) ou Diego/Gustavo
   // atendendo na mão: Rock não responde por cima, só avisa se for novo.
@@ -546,7 +570,8 @@ async function processRockAuto(wa_id) {
   const humanActive = (c.human_until || 0) > now.getTime()
     || (manualOut && now.getTime() - manualOut.ts < 12 * 60 * 60 * 1000);
   if ((state.paused_until || 0) > now.getTime() || humanActive) {
-    if (now.getTime() - (state.last_alert_at || 0) > 30 * 60 * 1000) {
+    if (mediaMsg) alertMediaOnce(state);
+    else if (now.getTime() - (state.last_alert_at || 0) > 30 * 60 * 1000) {
       alertEquipe(wa_id, "caso_diego", last.type === "text" ? last.text : `[${last.type}]`);
       state.last_alert_at = now.getTime();
     }
@@ -558,7 +583,8 @@ async function processRockAuto(wa_id) {
   const returning = !isFirst && burst[0].ts - prior.at(-1).ts > 7 * 24 * 60 * 60 * 1000;
   if (returning) { state.answers = {}; state.stage = undefined; state.completed_at = undefined; state.welcomed = false; }
   if (ROCK_WELCOME_ONLY) {
-    if (!isFirst && !returning) { finish(state, false, ""); return; }
+    // Só boas-vindas: mídia marca na caixa + avisa Equipe, sem responder.
+    if (!isFirst && !returning) { alertMediaOnce(state); finish(state, false, ""); return; }
     await markReadTyping(last.id);
     const text = welcomeText(now);
     const data = await sendText(wa_id, text);
@@ -567,6 +593,7 @@ async function processRockAuto(wa_id) {
       wa_id, name: "", direction: "out", type: "text", text, ts: Date.now(),
       status: ok ? "sent" : "failed", author: "Rock", auto: true });
     state.welcomed = ok;
+    alertMediaOnce(state);
     finish(state, !ok, ok ? "" : "envio_falhou");
     return;
   }
@@ -580,7 +607,7 @@ async function processRockAuto(wa_id) {
     finish(newState, true, decision.reason);
     return;
   }
-  if (decision.action !== "reply" || !decision.texts?.length) { finish(newState, false, ""); return; }
+  if (decision.action !== "reply" || !decision.texts?.length) { alertMediaOnce(newState); finish(newState, false, ""); return; }
   for (const text of decision.texts) {
     const data = await sendText(wa_id, text);
     const ok = data && !data.error;
@@ -598,7 +625,7 @@ async function processRockAuto(wa_id) {
     newState.last_alert_at = now.getTime();
     alertEquipe(wa_id, decision.reason, last.type === "text" ? last.text : `[${last.type}]`);
     finish(newState, decision.reason === "lead_qualificado", decision.reason);
-  } else finish(newState, false, "");
+  } else { alertMediaOnce(newState); finish(newState, false, ""); }
   console.log("[rock] respondeu", wa_id, decision.reason || decision.state?.stage || "");
 }
 
@@ -620,9 +647,9 @@ app.post("/api/login",(req,res)=>{
 app.get("/api/conversations",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
   const by={[INTERNAL_ID]:{wa_id:INTERNAL_ID,name:"📌 Equipe",internal:true,pinned:true,messages:[],created_ts:0}};
-  for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0,needs_diego:!!c.needs_diego,needs_reason:c.needs_reason||""};
+  for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0,needs_diego:!!c.needs_diego,needs_reason:c.needs_reason||"",needs_since:c.needs_since||0};
   for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name&&!by[m.wa_id].name) by[m.wa_id].name=m.name; }
-  const list=Object.values(by).map(c=>({...c,seen_until:db.reads[c.wa_id]||0,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
+  const list=Object.values(by).map(c=>({...c,seen_until:db.reads[c.wa_id]||0,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.needs_diego?1:0)-(a.needs_diego?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
   res.json(list);
 });
 app.post("/api/read",(req,res)=>{
@@ -630,6 +657,15 @@ app.post("/api/read",(req,res)=>{
   const wa_id=req.body?.wa_id===INTERNAL_ID?INTERNAL_ID:normalizePhone(req.body?.wa_id);
   if(!wa_id) return res.status(400).json({error:"wa_id inválido"});
   res.json({wa_id,seen_until:storeRead(wa_id,req.body?.ts)});
+});
+// Limpar "Precisa do Diego" sem responder (botão "Já vi" na caixa).
+app.post("/api/needs-diego/clear",(req,res)=>{
+  if(!authed(req)) return res.status(401).json({error:"login"});
+  const wa_id=normalizePhone(req.body?.wa_id);
+  if(!wa_id) return res.status(400).json({error:"wa_id inválido"});
+  const c=db.contacts.find(x=>x.wa_id===wa_id);
+  storeContact({wa_id,needs_diego:false,needs_reason:"",needs_since:0,needs_cleared_media_id:c?.needs_media_id||c?.needs_cleared_media_id||"",needs_media_id:""});
+  res.json({wa_id,needs_diego:false});
 });
 app.post("/api/conversations",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
@@ -801,6 +837,23 @@ if (ROCK_AUTO_ENABLED && !ROCK_WELCOME_ONLY) {
             || (/\b(compra|compram|pega|pegam|aceita|aceitam)\b.{0,30}\b(instrumento|usado)/.test((lastIn.text||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""))
                 && !lastOut?.text?.includes("Quer negociar seu instrumento"))))
       scheduleRockAuto(wa_id);
+  }
+}
+// Deploy/restart: mídia recente (48h) que Diego/Gustavo ainda não respondeu
+// ganha a marca na caixa, pra foto já pendente não passar batida. Sem aviso
+// novo na Equipe e sem mensagem ao cliente; "Já vi"/resposta manual limpa.
+{
+  const byWa = {};
+  for (const m of db.messages) (byWa[m.wa_id] ??= []).push(m);
+  for (const [wa_id, list] of Object.entries(byWa)) {
+    if (wa_id === INTERNAL_ID) continue;
+    const media = [...list].reverse().find((m) => m.direction === "in" && NEEDS_MEDIA_TYPES.has(m.type));
+    if (!media || Date.now() - media.ts > 48 * 60 * 60 * 1000) continue;
+    const manualAfter = list.some((m) => m.direction === "out" && ["Diego", "Gustavo"].includes(m.author) && m.ts > media.ts);
+    const c = contactOf(wa_id);
+    if (manualAfter || c.needs_diego || c.needs_cleared_media_id === media.id) continue;
+    storeContact({ wa_id, needs_diego: true, needs_reason: mediaNeedsReason(media.type), needs_since: media.ts, needs_media_id: media.id });
+    console.log("[needs-diego] mídia pendente marcada na caixa:", wa_id, media.type);
   }
 }
 app.listen(Number(PORT), () => {

@@ -173,8 +173,9 @@ export function decideRock({ messages, state = {}, now = new Date(), isFirst = f
     && !/\b(vender|vendo|troca|trocar|desapeg)/.test(t);
   const sellingUsed = !buyingUsed && (
     /\b(quero vender|queria vender|vender meu|vender minha|vender uns|vender um|vender uma|vendo meu|vendo minha|vendo uns|vendo um|vendo uma|desapeg\w*|passar pra frente|passar para frente)\b/.test(t)
-    || /\b(voces|vcs) (compram|pegam|aceitam|negociam)\b/.test(t)
-    || /\b(compram|pegam|aceitam) (usado|usados|troca|instrumento|equipamento)\b/.test(t)
+    || /\b(voces|vcs) (compram|compra|pegam|pega|aceitam|aceita|negociam|negocia)\b/.test(t)
+    || /\b(compram|compra|pegam|pega|aceitam|aceita) (usado|usados|troca|instrumento|instrumentos|equipamento|equipamentos)\b/.test(t)
+    || /\b(compra|compram) instrumento/.test(t)
     || /\b(aceita|aceitam|faz|fazem) troca\b|\btrocar (meu|minha|um|uma|uns)\b|\btroca (meu|minha)\b|\busado como (parte|entrada)\b|\bcomo parte (do|de) pagamento\b/.test(t)
     || /\b(avaliar|avaliacao|quanto vale|quanto pagam|quanto voces pagam)\b.{0,40}\b(meu|minha|usado|usada|instrumento|guitarra|violao|baixo|teclado)\b/.test(t)
     || /\b(negociar|negociacao) (meu|minha|uns|um|uma|instrumento|equipamento)\b/.test(t)

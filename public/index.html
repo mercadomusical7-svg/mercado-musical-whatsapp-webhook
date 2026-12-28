@@ -465,6 +465,8 @@ const textEl = $('text');
    o menu, clicar/Enter/Tab expande no campo para revisar antes de enviar.
    Textos fiéis a respostas-rapidas.md. Sem /4 e /Horário. /PIX: explicação + CNPJ separado, nunca copia-e-cola. */
 const QUICK_REPLIES = [
+  {shortcut:'/chamar', label:'Chamar cliente (modelo aprovado)', action:'template',
+   text:'📣 Chama o cliente pelo modelo aprovado da Meta. Use quando ele não falou com a loja nas últimas 24h. Ao enviar, vai a mensagem pronta do modelo — você não escreve nada.'},
   {shortcut:'/2', label:'Negociar usado', text:`💥 Quer negociar seu instrumento usado? É simples:
 
 1️⃣ Manda uma foto dele aqui pra gente ver se trabalhamos com esse modelo.
@@ -529,7 +531,7 @@ function quickByShortcut(token){
 function expandQuickText(text){
   return String(text||'').replace(/(^|\s)(\/[^\s]+)(?=\s|$)/g, (all, pre, token) => {
     const q = quickByShortcut(token);
-    return q && !q.messages ? pre + q.text : all; // /PIX nunca expande junto: são 2 mensagens
+    return q && !q.messages && !q.action ? pre + q.text : all; // /PIX e /chamar nunca expandem junto
   });
 }
 let quickMatches = [], quickIndex = 0, quickToken = null, pendingPix = null; // {wa_id, second} aguardando envio da explicação
@@ -557,6 +559,14 @@ function updateQuickMenu(){
 function applyQuickReply(q){
   if(!q || !quickToken) return false;
   const {start, end} = quickToken;
+  if(q.action === 'template'){
+    textEl.value = textEl.value.slice(0,start) + q.shortcut + textEl.value.slice(end);
+    hideQuickMenu(); textEl.focus();
+    textEl.selectionStart = textEl.selectionEnd = start + q.shortcut.length;
+    saveDraft(); autoGrow();
+    toast('Agora aperte enviar: vai o modelo aprovado pra chamar o cliente. Você não escreve nada.', 7000);
+    return true;
+  }
   textEl.value = textEl.value.slice(0,start) + q.text + textEl.value.slice(end);
   const pos = start + q.text.length;
   if(q.messages && current && current !== 'equipe'){
@@ -645,6 +655,23 @@ $('composer').onsubmit = async e => {
   const hasPixToken = /(^|\s)\/pix(?=\s|$)/i.test(raw);
   if(hasPixToken && !isPixExact){
     toast('Use o /PIX sozinho no campo: ele envia explicação e CNPJ em mensagens separadas.', 7000);
+    return;
+  }
+  if(quickNorm(raw) === '/chamar'){
+    if(current === 'equipe'){ toast('O /chamar é pra cliente, não na Equipe.', 6000); return; }
+    if(!confirm('Chamar este cliente pelo modelo aprovado da Meta?\\n\\nVai a mensagem pronta do modelo. Quando ele responder, você pode mandar texto, link e contrato normal.')) return;
+    busy = true; $('send').disabled = true;
+    try{
+      const c = convs.find(x => x.wa_id === current);
+      const firstName = String(c?.name || '').trim().split(/\\s+/)[0] || 'tudo bem';
+      const tr = await fetch('/api/template',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:current,name:c?.name||'',template:'followup_atendimento',params:[firstName,'atendimento na loja'],author:$('author').value})});
+      if(tr.status===401){ showLogin('Sessão expirada. Digite a senha de novo.'); return; }
+      if(!tr.ok){ let msg='Não consegui chamar. Se o cliente falou com a loja nas últimas 24h, mande texto normal.'; try{ msg=(await tr.json()).error||msg; }catch{} toast(msg, 8000); return; }
+      textEl.value = ''; drafts[current] = ''; autoGrow();
+      toast('Cliente chamado pelo modelo ✓ Quando ele responder, pode mandar o contrato.', 8000);
+      await load(); textEl.focus();
+    }catch{ toast('Sem conexão com o servidor. Confira na conversa antes de tentar de novo.'); }
+    finally{ busy = false; $('send').disabled = false; }
     return;
   }
   let messages;

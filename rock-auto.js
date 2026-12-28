@@ -198,7 +198,9 @@ export function decideRock({ messages, state = {}, now = new Date(), isFirst = f
     return reply("A gente não avalia por foto nem passa preço antes de ver o instrumento 🎸 Manda uma foto dele aqui primeiro, por favor, que eu já encaminho pra avaliação da loja.");
 
   // Pix/pagamento/negociação/desconto: caso do Diego, não responde sozinho.
-  if (/\b(pix|chave pix|desconto|menor preco|preco final|faz por|fecha por|negociar o preco|boleto)\b/.test(t))
+  if (/\b(desconto|menor preco|preco final|faz por|fecha por|negociar o preco)\b/.test(t))
+    return reply("Olha, todos os nossos preços já são de oportunidade para pagamento à vista. Mas temos a possibilidade do parcelamento em até 12x, com uma pequena taxa da máquina. Qual você prefere?");
+  if (/\b(pix|chave pix|boleto)\b/.test(t))
     return escalate("pagamento_negociacao");
   if (/\b(parcela|parcelamento|cartao|12x|sem juros)\b/.test(t))
     return reply("A gente parcela em até 12x, com uma pequena taxa da máquina 🎸 Me conta o que você procura que eu te ajudo a escolher.");

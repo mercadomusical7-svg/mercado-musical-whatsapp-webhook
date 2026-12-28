@@ -149,8 +149,10 @@ export function decideRock({ messages, state = {}, now = new Date(), isFirst = f
   if (!t) return { action: "none", texts: [], state: s };
 
   // Pedido de humano / Diego / gerente: para o automático e avisa.
-  if (/\b(humano|atendente|pessoa de verdade|falar com (o )?diego|gerente|responsavel|dono da loja)\b/.test(t))
-    return escalate("humano");
+  if (/\b(humano|atendente|pessoa de verdade|falar com (o )?diego|gerente|responsavel|dono da loja)\b/.test(t)) {
+    s.escalated_reason = "humano"; s.escalated_at = now.getTime();
+    return reply("Só um minuto, vou chamar o Diego para te dar um atendimento humano, só um minuto.", { reason: "humano", alert: true });
+  }
 
   // Ligação: orienta telefone convencional no mesmo número e avisa.
   if (/\b(ligar|ligacao|me liga|posso ligar|telefone)\b/.test(t) && !/\b(numero|endereco)\b/.test(t)) {

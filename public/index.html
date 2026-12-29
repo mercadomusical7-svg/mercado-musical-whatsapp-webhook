@@ -48,8 +48,15 @@ button,input,textarea,select{font:inherit}
 .conv.needs{border-left:5px solid #d32f2f;background:#fff5f5}
 .conv.needs:hover{background:#ffebee}.conv.needs.active{background:#ffcdd2}
 .badge.red{background:#d32f2f}
-.conv.gustavo-unread .name{color:#b71c1c;font-weight:800}
-.conv time.gustavo-unread{color:#d32f2f;font-weight:800}
+.conv.gustavo-unread{background:#e7f6ef;border-left:4px solid #00a884}
+.conv.gustavo-unread:hover{background:#d9f2e4}.conv.gustavo-unread.active{background:#cdeedd}
+.conv.gustavo-unread .name{font-weight:700}
+.conv time.gustavo-unread{color:#008069;font-weight:700}
+.recado-badge{display:inline-block;background:#d9fdd3;color:#075e54;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:10px;margin:4px 0 2px;white-space:nowrap}
+#gustavo-bar{display:none;background:#e7f6ef;color:#075e54;padding:9px 16px;align-items:center;gap:12px;font-weight:600;border-bottom:1px solid #cdeedd}
+#gustavo-bar.show{display:flex}
+#gustavo-bar span{flex:1;min-width:0}
+#gustavo-clear{border:0;background:#00a884;color:#fff;border-radius:16px;padding:7px 16px;font-weight:700;cursor:pointer;flex:0 0 auto}
 .needs-badge{display:inline-block;background:#d32f2f;color:#fff;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:10px;margin:4px 0 2px;white-space:nowrap;flex:0 0 auto}
 #needs-bar{display:none;background:#d32f2f;color:#fff;padding:9px 16px;align-items:center;gap:12px;font-weight:700}
 #needs-bar.show{display:flex}
@@ -164,6 +171,7 @@ button,input,textarea,select{font:inherit}
       </div>
     </div>
     <div id="needs-bar"><span id="needs-text">⚠️ Precisa do Diego</span><button id="needs-clear" type="button">✓ Já vi</button></div>
+    <div id="gustavo-bar"><span>📌 Recado novo para o Gustavo</span><button id="gustavo-clear" type="button">✓ Já li</button></div>
     <div id="msgs"><div id="welcome"><div><img src="/logo-mercado-musical.jpg" alt="Mercado Musical"><div class="big">Caixa de entrada da loja</div>As mensagens dos clientes aparecem aqui.<br>Escolha uma conversa para ver e responder.</div></div></div>
     <div id="emoji-panel" aria-label="Emojis"></div>
     <div id="quick-menu" role="listbox" aria-label="Respostas rápidas"></div>
@@ -274,11 +282,13 @@ function unreadCount(c){
   const seen = Math.max(c.seen_until||0, seenMap()[c.wa_id]||0);
   return c.messages.filter(m => m.ts > seen && (m.direction==='in' || (m.direction==='internal' && m.author !== $('author').value))).length;
 }
-/* recado novo para o Gustavo: vermelho até ELE abrir a conversa
-   (autor Gustavo selecionado neste aparelho). Diego/Rock abrindo não limpa. */
+/* recado novo para o Gustavo: destaque suave até clicar em "Já li"
+   dentro da conversa. Abrir a conversa NÃO limpa o aviso. */
 function markGustavoRead(c){
   if(!c || !c.internal || !c.gustavo_unread) return;
   c.gustavo_unread = 0;
+  $('gustavo-bar').classList.remove('show');
+  renderList();
   fetch('/api/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:c.wa_id,ts:c.last?.ts,gustavo:true})}).catch(()=>{});
 }
 
@@ -337,16 +347,16 @@ function renderList(){
     const last = c.last || null;
     const prevText = last ? (last.transcript ? '🎤 '+last.transcript : last.text || '') : 'Nova conversa — toque para chamar';
     const prev = ticksHtml(last) + esc(prevText);
-    return `<div class="conv ${c.wa_id===current?'active':''} ${c.needs_diego||gustavoUnread?'needs':''} ${gustavoUnread?'gustavo-unread':''}" onclick="openC(${i})">
+    return `<div class="conv ${c.wa_id===current?'active':''} ${c.needs_diego?'needs':''} ${gustavoUnread?'gustavo-unread':''}" onclick="openC(${i})">
       <div class="avatar" style="background:${c.internal?'#008069':colorFor(c.wa_id)}">${c.internal?'👥':esc(initials(c.name,c.wa_id))}</div>
       <div class="mid">
         <div class="name">${esc(c.name || fmtPhone(c.wa_id))}</div>
-        ${gustavoUnread?'<div><span class="needs-badge">🔴 Recado novo para o Gustavo — toque para ler</span></div>':c.needs_diego?'<div><span class="needs-badge">⚠️ Precisa do Diego</span></div>':''}
+        ${gustavoUnread?'<div><span class="recado-badge">📌 Recado novo</span></div>':c.needs_diego?'<div><span class="needs-badge">⚠️ Precisa do Diego</span></div>':''}
         <div class="prev ${unread?'unread':''}">${prev}</div>
       </div>
       <div class="right">
         <time class="${gustavoUnread?'gustavo-unread':unread?'unread':''}">${last?.ts ? fmtListTime(last.ts) : ''}</time>
-        ${unread ? `<span class="badge ${gustavoUnread?'red':''}">${unread}</span>` : ''}
+        ${unread ? `<span class="badge">${unread}</span>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -388,7 +398,6 @@ function openC(i, keep){
   // só marca lida (pra todos os aparelhos) se a tela está visível:
   // aba esquecida aberta em segundo plano não apaga o aviso dos outros
   if(c.last && document.visibilityState==='visible') markSeen(c.wa_id, c.last.ts);
-  if(c.internal && $('author').value==='Gustavo' && document.visibilityState==='visible') markGustavoRead(c);
   document.body.classList.add('open');
   $('chat-avatar').textContent = c.internal ? '👥' : initials(c.name, c.wa_id);
   $('chat-avatar').style.background = c.internal ? '#008069' : colorFor(c.wa_id);
@@ -396,6 +405,7 @@ function openC(i, keep){
   $('chat-sub').textContent = c.internal ? 'Diego, Gustavo e Rock • interno, não vai para o cliente' : fmtPhone(c.wa_id);
   const NEEDS_LABEL = {foto:'mandou foto para o Diego olhar',midia:'mandou mídia para o Diego olhar',humano:'pediu atendimento humano',representante:'parece representante/fornecedor',pagamento_negociacao:'Pix/pagamento/negociação',caso_diego:'caso com o Diego',envio_falhou:'envio falhou'};
   $('needs-bar').classList.toggle('show', !!c.needs_diego);
+  $('gustavo-bar').classList.toggle('show', !!(c.internal && c.gustavo_unread));
   if(c.needs_diego) $('needs-text').textContent = '⚠️ Precisa do Diego — ' + (NEEDS_LABEL[c.needs_reason] || 'olhar esta conversa');
   textEl.placeholder = c.internal ? 'Mensagem para o Gustavo' : 'Digite uma mensagem';
   const sig = c.messages.map(m => [m.id,m.status,m.transcript||'',m.text].join(':')).join('|');
@@ -455,16 +465,20 @@ $('needs-clear').onclick = async () => {
     toast('Marca limpa ✓');
   }catch{ toast('Sem conexão com o servidor. A marca não foi limpa.'); }
 };
+$('gustavo-clear').onclick = () => {
+  const c = convs.find(x => x.wa_id===current);
+  if(c?.internal) markGustavoRead(c);
+};
 $('q').oninput = renderList;
 
 /* quem responde fica guardado neste aparelho */
 const savedAuthor = localStorage.getItem('mm-author');
 if(['Rock','Diego','Gustavo'].includes(savedAuthor)) $('author').value = savedAuthor;
-$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} const c=convs.find(x=>x.wa_id===current); if(c?.internal && $('author').value==='Gustavo') markGustavoRead(c); renderList(); };
+$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} renderList(); };
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState!=='visible' || !current) return;
   const c=convs.find(x=>x.wa_id===current);
-  if(c?.last){ markSeen(c.wa_id,c.last.ts); if(c.internal && $('author').value==='Gustavo') markGustavoRead(c); renderList(); }
+  if(c?.last){ markSeen(c.wa_id,c.last.ts); renderList(); }
 });
 
 /* rascunho por conversa: trocar de cliente não perde o que estava digitado */

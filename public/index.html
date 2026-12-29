@@ -385,7 +385,7 @@ function openC(i, keep){
   const NEEDS_LABEL = {foto:'mandou foto para o Diego olhar',midia:'mandou mídia para o Diego olhar',humano:'pediu atendimento humano',representante:'parece representante/fornecedor',pagamento_negociacao:'Pix/pagamento/negociação',caso_diego:'caso com o Diego',envio_falhou:'envio falhou'};
   $('needs-bar').classList.toggle('show', !!c.needs_diego);
   if(c.needs_diego) $('needs-text').textContent = '⚠️ Precisa do Diego — ' + (NEEDS_LABEL[c.needs_reason] || 'olhar esta conversa');
-  textEl.placeholder = c.internal ? 'Mensagem interna para a equipe' : 'Digite uma mensagem';
+  textEl.placeholder = c.internal ? 'Mensagem para o Gustavo' : 'Digite uma mensagem';
   const sig = c.messages.map(m => [m.id,m.status,m.transcript||'',m.text].join(':')).join('|');
   if(keep && sig === renderSig){ renderList(); return; }
   if(keep && userBusyInChat()){ renderList(); return; } // tenta de novo no próximo ciclo
@@ -418,7 +418,7 @@ function openC(i, keep){
   });
   const box = $('msgs');
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
-  box.innerHTML = html || `<div class="empty">${c.internal?'Conversa interna da equipe.<br>Digite abaixo ou anexe uma foto.':'Nenhuma mensagem nesta conversa.<br>Digite abaixo para chamar o cliente.'}</div>`;
+  box.innerHTML = html || `<div class="empty">${c.internal?'Conversa interna com o Gustavo.<br>Digite abaixo ou anexe uma foto.':'Nenhuma mensagem nesta conversa.<br>Digite abaixo para chamar o cliente.'}</div>`;
   if(!keep || nearBottom) box.scrollTop = box.scrollHeight;
   renderList();
   if(!keep && matchMedia('(min-width:761px)').matches) $('text').focus();
@@ -574,7 +574,7 @@ function applyQuickReply(q){
     toast('Pix em 2 mensagens: ao enviar, vai esta explicação e depois só o CNPJ, separado.', 6000);
   } else if(q.messages){
     pendingPix = null;
-    toast('Na Equipe o /PIX só preenche a explicação, não envia Pix a cliente.', 6000);
+    toast('Na conversa do Gustavo o /PIX só preenche a explicação, não envia Pix a cliente.', 6000);
   }
   hideQuickMenu();
   textEl.focus();
@@ -658,7 +658,7 @@ $('composer').onsubmit = async e => {
     return;
   }
   if(quickNorm(raw) === '/chamar' || quickNorm(raw).startsWith('/chamar ')){
-    if(current === 'equipe'){ toast('O /chamar é pra cliente, não na Equipe.', 6000); return; }
+    if(current === 'equipe'){ toast('O /chamar é pra cliente, não na conversa do Gustavo.', 6000); return; }
     if(!confirm('Chamar este cliente pelo modelo aprovado da Meta?\\n\\nVai a mensagem pronta do modelo. Quando ele responder, você pode mandar texto, link e contrato normal.')) return;
     busy = true; $('send').disabled = true;
     try{
@@ -746,7 +746,7 @@ async function sendFile(file, opts={}){
       return false;
     }
     if(!opts.voice){ textEl.value=''; drafts[current]=''; autoGrow(); }
-    toast(current==='equipe' ? kindName[0].toUpperCase()+kindName.slice(1)+' salvo na Equipe ✓' : kindName[0].toUpperCase()+kindName.slice(1)+' enviado ✓');
+    toast(current==='equipe' ? kindName[0].toUpperCase()+kindName.slice(1)+' salvo na conversa do Gustavo ✓' : kindName[0].toUpperCase()+kindName.slice(1)+' enviado ✓');
     await load();
     return true;
   }catch{

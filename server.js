@@ -90,7 +90,7 @@ function storeRead(wa_id,ts){
  return seen;
 }
 if(!db.messages.some(m=>m.wa_id===INTERNAL_ID))
-  storeMessage({id:"internal-welcome",wa_id:INTERNAL_ID,name:"Equipe",direction:"internal",type:"text",
+  storeMessage({id:"internal-welcome",wa_id:INTERNAL_ID,name:"Gustavo",direction:"internal",type:"text",
     text:"Conversa interna da equipe (Diego, Gustavo e Rock). Mensagens e fotos daqui NÃO vão para o cliente. Se um cliente pedir uma foto específica, o Rock avisa aqui, o Gustavo joga a foto aqui e o Rock manda para o cliente.",
     ts:Date.now(),status:"internal",author:"Rock"});
 function normalizePhone(raw){ let d=String(raw||"").replace(/\D/g,""); if(d.startsWith("0")) d=d.slice(1);
@@ -558,7 +558,7 @@ async function processRockAuto(wa_id) {
       needs_since: finalNeeds ? (alreadyMarkedForThisMedia && c.needs_since ? c.needs_since : Date.now()) : 0,
       needs_media_id: mediaMsg ? mediaMsg.id : (finalNeeds ? (c.needs_media_id || "") : "") });
   };
-  // Aviso na Equipe uma vez por mídia nova (não repete a cada rajada).
+  // aviso pro Gustavo uma vez por mídia nova (não repete a cada rajada).
   const alertMediaOnce = (newState) => {
     if (!mediaMsg || alreadyMarkedForThisMedia) return;
     alertEquipe(wa_id, mediaReason, mediaMsg.text && !/^\[(image|video|document)\]$/.test(mediaMsg.text) ? mediaMsg.text : `[${mediaMsg.type}]`);
@@ -646,7 +646,7 @@ app.post("/api/login",(req,res)=>{
 });
 app.get("/api/conversations",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
-  const by={[INTERNAL_ID]:{wa_id:INTERNAL_ID,name:"📌 Equipe",internal:true,pinned:true,messages:[],created_ts:0}};
+  const by={[INTERNAL_ID]:{wa_id:INTERNAL_ID,name:"📌 Gustavo",internal:true,pinned:true,messages:[],created_ts:0}};
   for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0,needs_diego:!!c.needs_diego,needs_reason:c.needs_reason||"",needs_since:c.needs_since||0};
   for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name&&!by[m.wa_id].name) by[m.wa_id].name=m.name; }
   const list=Object.values(by).map(c=>({...c,seen_until:db.reads[c.wa_id]||0,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.needs_diego?1:0)-(a.needs_diego?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
@@ -680,7 +680,7 @@ app.post("/api/reply",async(req,res)=>{
   const {wa_id,text,author}=req.body||{};
   if(!wa_id||!text) return res.status(400).json({error:"wa_id e text obrigatórios"});
   if(wa_id===INTERNAL_ID){ // interno: só guarda na caixa, sem Meta/cliente
-    const m={id:"internal-"+Date.now()+"-"+crypto.randomBytes(4).toString("hex"),wa_id:INTERNAL_ID,name:"Equipe",direction:"internal",type:"text",text:String(text).slice(0,4000),ts:Date.now(),status:"internal",author:["Rock","Diego","Gustavo"].includes(author)?author:"Rock"};
+    const m={id:"internal-"+Date.now()+"-"+crypto.randomBytes(4).toString("hex"),wa_id:INTERNAL_ID,name:"Gustavo",direction:"internal",type:"text",text:String(text).slice(0,4000),ts:Date.now(),status:"internal",author:["Rock","Diego","Gustavo"].includes(author)?author:"Rock"};
     storeMessage(m); return res.json(m); }
   const data=await sendText(wa_id,text);
   if(!data||data.error){ const code=data?.error?.code;

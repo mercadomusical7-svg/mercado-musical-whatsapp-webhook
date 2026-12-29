@@ -47,6 +47,9 @@ button,input,textarea,select{font:inherit}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#25d366;color:#fff;font-size:12px;font-weight:700;margin-top:5px}
 .conv.needs{border-left:5px solid #d32f2f;background:#fff5f5}
 .conv.needs:hover{background:#ffebee}.conv.needs.active{background:#ffcdd2}
+.badge.red{background:#d32f2f}
+.conv.gustavo-unread .name{color:#b71c1c;font-weight:800}
+.conv time.gustavo-unread{color:#d32f2f;font-weight:800}
 .needs-badge{display:inline-block;background:#d32f2f;color:#fff;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:10px;margin:4px 0 2px;white-space:nowrap;flex:0 0 auto}
 #needs-bar{display:none;background:#d32f2f;color:#fff;padding:9px 16px;align-items:center;gap:12px;font-weight:700}
 #needs-bar.show{display:flex}
@@ -271,6 +274,13 @@ function unreadCount(c){
   const seen = Math.max(c.seen_until||0, seenMap()[c.wa_id]||0);
   return c.messages.filter(m => m.ts > seen && (m.direction==='in' || (m.direction==='internal' && m.author !== $('author').value))).length;
 }
+/* recado novo para o Gustavo: vermelho até ELE abrir a conversa
+   (autor Gustavo selecionado neste aparelho). Diego/Rock abrindo não limpa. */
+function markGustavoRead(c){
+  if(!c || !c.internal || !c.gustavo_unread) return;
+  c.gustavo_unread = 0;
+  fetch('/api/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wa_id:c.wa_id,ts:c.last?.ts,gustavo:true})}).catch(()=>{});
+}
 
 function showLogin(message){
   loginVisible = true;
@@ -322,20 +332,21 @@ function renderList(){
   }
   $('list').innerHTML = visible.map(c => {
     const i = convs.indexOf(c);
-    const unread = c.wa_id === current ? 0 : unreadCount(c);
+    const gustavoUnread = c.internal ? (c.gustavo_unread||0) : 0;
+    const unread = c.internal ? gustavoUnread : (c.wa_id === current ? 0 : unreadCount(c));
     const last = c.last || null;
     const prevText = last ? (last.transcript ? '🎤 '+last.transcript : last.text || '') : 'Nova conversa — toque para chamar';
     const prev = ticksHtml(last) + esc(prevText);
-    return `<div class="conv ${c.wa_id===current?'active':''} ${c.needs_diego?'needs':''}" onclick="openC(${i})">
+    return `<div class="conv ${c.wa_id===current?'active':''} ${c.needs_diego||gustavoUnread?'needs':''} ${gustavoUnread?'gustavo-unread':''}" onclick="openC(${i})">
       <div class="avatar" style="background:${c.internal?'#008069':colorFor(c.wa_id)}">${c.internal?'👥':esc(initials(c.name,c.wa_id))}</div>
       <div class="mid">
         <div class="name">${esc(c.name || fmtPhone(c.wa_id))}</div>
-        ${c.needs_diego?'<div><span class="needs-badge">⚠️ Precisa do Diego</span></div>':''}
+        ${gustavoUnread?'<div><span class="needs-badge">🔴 Recado novo para o Gustavo — toque para ler</span></div>':c.needs_diego?'<div><span class="needs-badge">⚠️ Precisa do Diego</span></div>':''}
         <div class="prev ${unread?'unread':''}">${prev}</div>
       </div>
       <div class="right">
-        <time class="${unread?'unread':''}">${last?.ts ? fmtListTime(last.ts) : ''}</time>
-        ${unread ? `<span class="badge">${unread}</span>` : ''}
+        <time class="${gustavoUnread?'gustavo-unread':unread?'unread':''}">${last?.ts ? fmtListTime(last.ts) : ''}</time>
+        ${unread ? `<span class="badge ${gustavoUnread?'red':''}">${unread}</span>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -377,6 +388,7 @@ function openC(i, keep){
   // só marca lida (pra todos os aparelhos) se a tela está visível:
   // aba esquecida aberta em segundo plano não apaga o aviso dos outros
   if(c.last && document.visibilityState==='visible') markSeen(c.wa_id, c.last.ts);
+  if(c.internal && $('author').value==='Gustavo' && document.visibilityState==='visible') markGustavoRead(c);
   document.body.classList.add('open');
   $('chat-avatar').textContent = c.internal ? '👥' : initials(c.name, c.wa_id);
   $('chat-avatar').style.background = c.internal ? '#008069' : colorFor(c.wa_id);
@@ -448,11 +460,11 @@ $('q').oninput = renderList;
 /* quem responde fica guardado neste aparelho */
 const savedAuthor = localStorage.getItem('mm-author');
 if(['Rock','Diego','Gustavo'].includes(savedAuthor)) $('author').value = savedAuthor;
-$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} renderList(); };
+$('author').onchange = () => { try{ localStorage.setItem('mm-author', $('author').value); }catch{} const c=convs.find(x=>x.wa_id===current); if(c?.internal && $('author').value==='Gustavo') markGustavoRead(c); renderList(); };
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState!=='visible' || !current) return;
   const c=convs.find(x=>x.wa_id===current);
-  if(c?.last){ markSeen(c.wa_id,c.last.ts); renderList(); }
+  if(c?.last){ markSeen(c.wa_id,c.last.ts); if(c.internal && $('author').value==='Gustavo') markGustavoRead(c); renderList(); }
 });
 
 /* rascunho por conversa: trocar de cliente não perde o que estava digitado */

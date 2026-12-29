@@ -90,9 +90,9 @@ function storeRead(wa_id,ts){
  return seen;
 }
 // Recado novo para o Gustavo: leitura separada da leitura geral da caixa.
-// Diego/Rock abrindo a conversa NÃO limpa; só limpa quando o Gustavo abre
-// (autor Gustavo na caixa) ou posta algo na conversa. Sem registro ainda,
-// vale o corte da limpeza de 29/12: os recados da viagem já entram não lidos.
+// Abrir a conversa NÃO limpa; só limpa ao clicar em "Já li" dentro dela
+// (POST /api/read com gustavo:true). Sem registro ainda, vale o corte da
+// limpeza de 29/12: os recados da viagem já entram não lidos.
 const GUSTAVO_READ_KEY="equipe_gustavo_lido";
 function gustavoSeenUntil(){ return db.reads[GUSTAVO_READ_KEY] ?? INTERNAL_CLEANUP_CUTOFF; }
 function storeGustavoRead(ts){
@@ -696,7 +696,7 @@ app.post("/api/reply",async(req,res)=>{
   if(!wa_id||!text) return res.status(400).json({error:"wa_id e text obrigatórios"});
   if(wa_id===INTERNAL_ID){ // interno: só guarda na caixa, sem Meta/cliente
     const m={id:"internal-"+Date.now()+"-"+crypto.randomBytes(4).toString("hex"),wa_id:INTERNAL_ID,name:"Gustavo",direction:"internal",type:"text",text:String(text).slice(0,4000),ts:Date.now(),status:"internal",author:["Rock","Diego","Gustavo"].includes(author)?author:"Rock"};
-    storeMessage(m); if(m.author==="Gustavo") storeGustavoRead(m.ts); return res.json(m); }
+    storeMessage(m); return res.json(m); }
   const data=await sendText(wa_id,text);
   if(!data||data.error){ const code=data?.error?.code;
     const foraJanela=[131047,131051,470].includes(code);
@@ -796,7 +796,7 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
     const m = { id: mediaId + "-msg", wa_id: INTERNAL_ID, name: "Gustavo", direction: "internal",
                 type: kind, text: caption || label, media_id: mediaId, mime, ts: Date.now(),
                 status: "internal", author: ["Rock","Diego","Gustavo"].includes(author) ? author : "Rock" };
-    storeMessage(m); if(m.author==="Gustavo") storeGustavoRead(m.ts); return res.json(m);
+    storeMessage(m); return res.json(m);
   }
   const known = MEDIA_TYPES[mime];
   if (!known) {

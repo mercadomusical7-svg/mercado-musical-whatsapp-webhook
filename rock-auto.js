@@ -66,7 +66,7 @@ export function isStoreOpen(date = new Date()) {
 export function welcomeText(date = new Date()) {
   return isStoreOpen(date)
     ? "Oi! 🎸 Seja bem-vindo à Mercado Musical, eu sou o Rock. No que posso te ajudar?"
-    : "Oi! 🎸 Seja bem-vindo à Mercado Musical, eu sou o Rock. No momento a loja está fechada, mas deixa sua mensagem por aqui que a gente te responde. Enquanto isso, dá uma olhada nos modelos no site: lojamercadomusical.com.br";
+    : "Oi! 🎸 Seja bem-vindo à Mercado Musical, eu sou o Rock. No momento a loja está fechada, mas deixa sua mensagem por aqui que a gente te responde. Enquanto isso, dá uma olhada nos modelos no site: https://www.lojamercadomusical.com.br";
 }
 
 function welcomeIntro(date) {

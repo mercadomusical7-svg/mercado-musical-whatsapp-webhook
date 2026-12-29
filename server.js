@@ -89,9 +89,9 @@ function storeRead(wa_id,ts){
  if(pool) pool.query("INSERT INTO inbox_reads(wa_id,seen_until) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET seen_until=GREATEST(inbox_reads.seen_until,EXCLUDED.seen_until)",[wa_id,seen]).catch(e=>console.error("[inbox] pg lida",e.message));
  return seen;
 }
-if(!db.messages.some(m=>m.wa_id===INTERNAL_ID))
+const INTERNAL_CLEANUP_CUTOFF=Date.parse("2026-12-29T19:04:00-03:00"); db.messages=db.messages.filter(m=>m.wa_id!==INTERNAL_ID||m.ts>=INTERNAL_CLEANUP_CUTOFF||(m.type==="image"&&m.text==="📷 Foto")); save(); if(pool)pool.query("DELETE FROM inbox_messages WHERE data->>'wa_id'=$1 AND ts<$2 AND NOT (data->>'type'='image' AND data->>'text'='📷 Foto')",[INTERNAL_ID,INTERNAL_CLEANUP_CUTOFF]).catch(e=>console.error("[db] limpeza interna",e.message)); if(!db.messages.some(m=>m.wa_id===INTERNAL_ID))
   storeMessage({id:"internal-welcome",wa_id:INTERNAL_ID,name:"Gustavo",direction:"internal",type:"text",
-    text:"Conversa interna da equipe (Diego, Gustavo e Rock). Mensagens e fotos daqui NÃO vão para o cliente. Se um cliente pedir uma foto específica, o Rock avisa aqui, o Gustavo joga a foto aqui e o Rock manda para o cliente.",
+    text:"Conversa interna com o Gustavo (Diego, Gustavo e Rock). Mensagens e fotos daqui NÃO vão para o cliente. Se um cliente pedir uma foto específica, o Rock avisa aqui, o Gustavo joga a foto aqui e o Rock manda para o cliente.",
     ts:Date.now(),status:"internal",author:"Rock"});
 function normalizePhone(raw){ let d=String(raw||"").replace(/\D/g,""); if(d.startsWith("0")) d=d.slice(1);
  if(d.length===10||d.length===11) d="55"+d; return /^55\d{10,11}$/.test(d)?d:null; }
@@ -483,7 +483,7 @@ function alertEquipe(wa_id, reason, excerpt, sensitive) {
   const label = REASON_LABEL[reason] || reason;
   const text = `${reason === "lead_qualificado" ? "📌" : "⚠️"} Rock automático: ${name} (final ${String(wa_id).slice(-4)}) — ${label}. Abrir a conversa dele na caixa.${excerpt && !sensitive ? `\n“${String(excerpt).slice(0, 180)}”` : ""}`;
   storeMessage({ id: `alert-${reason}-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-    wa_id: INTERNAL_ID, name: "Equipe", direction: "internal", type: "text", text,
+    wa_id: INTERNAL_ID, name: "Gustavo", direction: "internal", type: "text", text,
     ts: Date.now(), status: "internal", author: "Rock" });
   // Aviso externo opcional (sem custo): se um dia Diego configurar uma URL,
   // o aviso também sai da caixa. Sem URL configurada, nada é enviado.
@@ -778,7 +778,7 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
     const mediaId = "internal-" + Date.now() + "-" + crypto.randomBytes(4).toString("hex");
     await storeInternalMedia(mediaId, mime, filename, body);
     const label = { audio: "🎤 Áudio", image: "📷 Foto", video: "🎬 Vídeo", document: "📄 " + filename }[kind];
-    const m = { id: mediaId + "-msg", wa_id: INTERNAL_ID, name: "Equipe", direction: "internal",
+    const m = { id: mediaId + "-msg", wa_id: INTERNAL_ID, name: "Gustavo", direction: "internal",
                 type: kind, text: caption || label, media_id: mediaId, mime, ts: Date.now(),
                 status: "internal", author: ["Rock","Diego","Gustavo"].includes(author) ? author : "Rock" };
     storeMessage(m); return res.json(m);

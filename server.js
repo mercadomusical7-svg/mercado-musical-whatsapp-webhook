@@ -89,6 +89,20 @@ function storeRead(wa_id,ts){
  if(pool) pool.query("INSERT INTO inbox_reads(wa_id,seen_until) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET seen_until=GREATEST(inbox_reads.seen_until,EXCLUDED.seen_until)",[wa_id,seen]).catch(e=>console.error("[inbox] pg lida",e.message));
  return seen;
 }
+// Recado novo para o Gustavo: leitura separada da leitura geral da caixa.
+// Diego/Rock abrindo a conversa NÃO limpa; só limpa quando o Gustavo abre
+// (autor Gustavo na caixa) ou posta algo na conversa. Sem registro ainda,
+// vale o corte da limpeza de 29/12: os recados da viagem já entram não lidos.
+const GUSTAVO_READ_KEY="equipe_gustavo_lido";
+function gustavoSeenUntil(){ return db.reads[GUSTAVO_READ_KEY] ?? INTERNAL_CLEANUP_CUTOFF; }
+function storeGustavoRead(ts){
+ const lastTs=db.messages.filter(m=>m.wa_id===INTERNAL_ID).reduce((a,m)=>Math.max(a,m.ts||0),0);
+ const seen=Math.min(Number(ts)||lastTs,lastTs);
+ if(!seen||seen<=gustavoSeenUntil()) return gustavoSeenUntil();
+ db.reads[GUSTAVO_READ_KEY]=seen; save();
+ if(pool) pool.query("INSERT INTO inbox_reads(wa_id,seen_until) VALUES($1,$2) ON CONFLICT(wa_id) DO UPDATE SET seen_until=GREATEST(inbox_reads.seen_until,EXCLUDED.seen_until)",[GUSTAVO_READ_KEY,seen]).catch(e=>console.error("[inbox] pg lido gustavo",e.message));
+ return seen;
+}
 const INTERNAL_CLEANUP_CUTOFF=Date.parse("2026-12-29T19:04:00-03:00"); db.messages=db.messages.filter(m=>m.wa_id!==INTERNAL_ID||m.ts>=INTERNAL_CLEANUP_CUTOFF||(m.type==="image"&&m.text==="📷 Foto")); save(); if(pool)pool.query("DELETE FROM inbox_messages WHERE data->>'wa_id'=$1 AND ts<$2 AND NOT (data->>'type'='image' AND data->>'text'='📷 Foto')",[INTERNAL_ID,INTERNAL_CLEANUP_CUTOFF]).catch(e=>console.error("[db] limpeza interna",e.message)); if(!db.messages.some(m=>m.wa_id===INTERNAL_ID))
   storeMessage({id:"internal-welcome",wa_id:INTERNAL_ID,name:"Gustavo",direction:"internal",type:"text",
     text:"Conversa interna com o Gustavo (Diego, Gustavo e Rock). Mensagens e fotos daqui NÃO vão para o cliente. Se um cliente pedir uma foto específica, o Rock avisa aqui, o Gustavo joga a foto aqui e o Rock manda para o cliente.",
@@ -649,13 +663,14 @@ app.get("/api/conversations",(req,res)=>{
   const by={[INTERNAL_ID]:{wa_id:INTERNAL_ID,name:"📌 Gustavo",internal:true,pinned:true,messages:[],created_ts:0}};
   for(const c of db.contacts) by[c.wa_id]={wa_id:c.wa_id,name:c.name||"",messages:[],created_ts:c.created_ts||0,needs_diego:!!c.needs_diego,needs_reason:c.needs_reason||"",needs_since:c.needs_since||0};
   for(const m of db.messages){ (by[m.wa_id]??={wa_id:m.wa_id,name:m.name,messages:[]}).messages.push(m); if(m.name&&!by[m.wa_id].name) by[m.wa_id].name=m.name; }
-  const list=Object.values(by).map(c=>({...c,seen_until:db.reads[c.wa_id]||0,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.needs_diego?1:0)-(a.needs_diego?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
+  const list=Object.values(by).map(c=>({...c,seen_until:db.reads[c.wa_id]||0,gustavo_unread:c.internal?c.messages.filter(m=>m.direction==="internal"&&m.author!=="Gustavo"&&m.ts>gustavoSeenUntil()).length:0,last:c.messages.at(-1)||null})).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.needs_diego?1:0)-(a.needs_diego?1:0)||(b.last?.ts||b.created_ts||0)-(a.last?.ts||a.created_ts||0));
   res.json(list);
 });
 app.post("/api/read",(req,res)=>{
   if(!authed(req)) return res.status(401).json({error:"login"});
   const wa_id=req.body?.wa_id===INTERNAL_ID?INTERNAL_ID:normalizePhone(req.body?.wa_id);
   if(!wa_id) return res.status(400).json({error:"wa_id inválido"});
+  if(wa_id===INTERNAL_ID&&req.body?.gustavo===true) return res.json({wa_id,gustavo_seen_until:storeGustavoRead(req.body?.ts)});
   res.json({wa_id,seen_until:storeRead(wa_id,req.body?.ts)});
 });
 // Limpar "Precisa do Diego" sem responder (botão "Já vi" na caixa).
@@ -681,7 +696,7 @@ app.post("/api/reply",async(req,res)=>{
   if(!wa_id||!text) return res.status(400).json({error:"wa_id e text obrigatórios"});
   if(wa_id===INTERNAL_ID){ // interno: só guarda na caixa, sem Meta/cliente
     const m={id:"internal-"+Date.now()+"-"+crypto.randomBytes(4).toString("hex"),wa_id:INTERNAL_ID,name:"Gustavo",direction:"internal",type:"text",text:String(text).slice(0,4000),ts:Date.now(),status:"internal",author:["Rock","Diego","Gustavo"].includes(author)?author:"Rock"};
-    storeMessage(m); return res.json(m); }
+    storeMessage(m); if(m.author==="Gustavo") storeGustavoRead(m.ts); return res.json(m); }
   const data=await sendText(wa_id,text);
   if(!data||data.error){ const code=data?.error?.code;
     const foraJanela=[131047,131051,470].includes(code);
@@ -781,7 +796,7 @@ app.post("/api/media", express.raw({ type: "*/*", limit: "16mb" }), async (req, 
     const m = { id: mediaId + "-msg", wa_id: INTERNAL_ID, name: "Gustavo", direction: "internal",
                 type: kind, text: caption || label, media_id: mediaId, mime, ts: Date.now(),
                 status: "internal", author: ["Rock","Diego","Gustavo"].includes(author) ? author : "Rock" };
-    storeMessage(m); return res.json(m);
+    storeMessage(m); if(m.author==="Gustavo") storeGustavoRead(m.ts); return res.json(m);
   }
   const known = MEDIA_TYPES[mime];
   if (!known) {
